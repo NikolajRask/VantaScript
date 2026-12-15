@@ -191,5 +191,27 @@
       { "label": "fen", "insert": "fen($0)", "detail": "(game) -> string", "doc": "Current position as FEN" },
       { "label": "square", "insert": "square($0)", "detail": "(sq) | (file, rank) -> string|int", "doc": "Convert square index ↔ algebraic / file+rank" }
     ]
+  },
+  "graph": {
+    "functions": [
+      { "label": "figure", "insert": "figure({ title: \"$1\", width: ${2:800}, height: ${3:600} })", "detail": "(options?) -> null", "doc": "Start a new figure (title/width/height)" },
+      { "label": "clf", "insert": "clf()", "detail": "() -> null", "doc": "Clear the current figure" },
+      { "label": "subplot", "insert": "subplot(${1:1}, ${2:1}, ${3:1})", "detail": "(rows, cols, index) -> null", "doc": "Select axes in a 1-based subplot grid" },
+      { "label": "title", "insert": "title(\"$0\")", "detail": "(text) -> null", "doc": "Set the current axes title" },
+      { "label": "xlabel", "insert": "xlabel(\"$0\")", "detail": "(text) -> null", "doc": "Set the x-axis label" },
+      { "label": "ylabel", "insert": "ylabel(\"$0\")", "detail": "(text) -> null", "doc": "Set the y-axis label" },
+      { "label": "xlim", "insert": "xlim(${1:0}, ${2:1})", "detail": "(lo, hi) -> null", "doc": "Set x-axis limits" },
+      { "label": "ylim", "insert": "ylim(${1:0}, ${2:1})", "detail": "(lo, hi) -> null", "doc": "Set y-axis limits" },
+      { "label": "legend", "insert": "legend(${1:True})", "detail": "(show?) -> null", "doc": "Show or hide the legend" },
+      { "label": "grid", "insert": "grid(${1:True})", "detail": "(show?) -> null", "doc": "Show or hide the grid" },
+      { "label": "plot", "insert": "plot($1, $2)", "detail": "(y) | (x, y) | (…, style) -> null", "doc": "Line plot; style string or { color, label, linewidth }" },
+      { "label": "scatter", "insert": "scatter($1, $2)", "detail": "(x, y, options?) -> null", "doc": "Scatter plot" },
+      { "label": "bar", "insert": "bar($1, $2)", "detail": "(x, height, options?) -> null", "doc": "Bar chart" },
+      { "label": "hist", "insert": "hist($1, ${2:10})", "detail": "(values, bins?, options?) -> null", "doc": "Histogram" },
+      { "label": "pie", "insert": "pie($1)", "detail": "(sizes, options?) -> null", "doc": "Pie chart; options: labels, colors" },
+      { "label": "show", "insert": "show()", "detail": "() -> null", "doc": "Open an interactive window until closed / Escape" },
+      { "label": "savefig", "insert": "savefig(\"$1.png\")", "detail": "(path) -> null", "doc": "Save the figure as a PNG" },
+      { "label": "close", "insert": "close()", "detail": "() -> null", "doc": "Discard the current figure" }
+    ]
   }
 }

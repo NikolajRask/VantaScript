@@ -92,8 +92,30 @@ impl Lexer {
                         self.advance();
                         Token::new(TokenKind::BangEqual, line, column)
                     } else {
+                        Token::new(TokenKind::Bang, line, column)
+                    }
+                }
+                '&' => {
+                    self.advance();
+                    if self.peek() == Some('&') {
+                        self.advance();
+                        Token::new(TokenKind::AmpAmp, line, column)
+                    } else {
                         return Err(VantaError::new(
-                            "unexpected character `!` (did you mean `!=`?)",
+                            "unexpected character `&` (did you mean `&&`?)",
+                            line,
+                            column,
+                        ));
+                    }
+                }
+                '|' => {
+                    self.advance();
+                    if self.peek() == Some('|') {
+                        self.advance();
+                        Token::new(TokenKind::PipePipe, line, column)
+                    } else {
+                        return Err(VantaError::new(
+                            "unexpected character `|` (did you mean `||`?)",
                             line,
                             column,
                         ));
@@ -383,6 +405,9 @@ impl Lexer {
             "builtin" => TokenKind::Builtin,
             "interface" => TokenKind::Interface,
             "free" => TokenKind::Free,
+            "and" => TokenKind::And,
+            "or" => TokenKind::Or,
+            "not" => TokenKind::Not,
             "True" => TokenKind::Bool(true),
             "False" => TokenKind::Bool(false),
             "null" => TokenKind::Null,
@@ -480,6 +505,21 @@ mod tests {
         assert_eq!(tokens[0].kind, TokenKind::Identifier("a".into()));
         assert_eq!(tokens[1].kind, TokenKind::Dot);
         assert_eq!(tokens[2].kind, TokenKind::Identifier("b".into()));
+    }
+
+    #[test]
+    fn tokenizes_logical_operators() {
+        let tokens = Lexer::new("and or not && || !").tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::And);
+        assert_eq!(tokens[1].kind, TokenKind::Or);
+        assert_eq!(tokens[2].kind, TokenKind::Not);
+        assert_eq!(tokens[3].kind, TokenKind::AmpAmp);
+        assert_eq!(tokens[4].kind, TokenKind::PipePipe);
+        assert_eq!(tokens[5].kind, TokenKind::Bang);
+        assert_eq!(tokens[6].kind, TokenKind::Eof);
+
+        let tokens = Lexer::new("!=").tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::BangEqual);
     }
 
     #[test]

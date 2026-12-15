@@ -21,6 +21,9 @@ pub enum TokenKind {
     Builtin,
     Interface,
     Free,
+    And,
+    Or,
+    Not,
 
     // Literals & names
     Identifier(String),
@@ -50,6 +53,7 @@ pub enum TokenKind {
     Equal,
     EqualEqual,
     BangEqual,
+    Bang,
     Greater,
     GreaterEqual,
     Less,
@@ -65,6 +69,8 @@ pub enum TokenKind {
     SlashSlash,
     SlashEqual,
     Percent,
+    AmpAmp,
+    PipePipe,
 }
 
 #[derive(Debug, Clone, PartialEq)]

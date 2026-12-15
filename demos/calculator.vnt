@@ -1,0 +1,379 @@
+# Calculator — pure VantaScript GUI.
+# Mouse clicks or keyboard. Escape closes the window.
+#
+# Keys: 0-9  Enter/=  Backspace  C (clear)  Escape
+# Ops and decimal are mouse-only (gui.key_down has no + - * / . keys).
+
+import gui from "gui"
+
+# ─── state ────────────────────────────────────────────────────────────────────
+
+var display = "0"
+var accumulator = 0.0
+var pending_op = ""
+var fresh = True
+var error = False
+
+# ─── helpers ──────────────────────────────────────────────────────────────────
+
+func format_num(n) {
+  if n != n {
+    return "Error"
+  }
+  var whole = int(n)
+  if float(whole) == n {
+    return str(whole)
+  }
+  return str(n)
+}
+
+func display_value() {
+  if error {
+    return 0.0
+  }
+  return float(display)
+}
+
+func set_display_from(n) {
+  display = format_num(n)
+  if display == "Error" {
+    error = True
+  }
+}
+
+func clear_all() {
+  display = "0"
+  accumulator = 0.0
+  pending_op = ""
+  fresh = True
+  error = False
+}
+
+func chop_display() {
+  if error {
+    clear_all()
+    return null
+  }
+  if fresh {
+    return null
+  }
+  if len(display) <= 1 {
+    display = "0"
+    fresh = True
+    return null
+  }
+  if len(display) == 2 and display[0] == "-" {
+    display = "0"
+    fresh = True
+    return null
+  }
+  var out = ""
+  var i = 0
+  while i < len(display) - 1 {
+    out = out + display[i]
+    i = i + 1
+  }
+  display = out
+  return null
+}
+
+func apply_op(left, op, right) {
+  if op == "+" {
+    return left + right
+  }
+  if op == "-" {
+    return left - right
+  }
+  if op == "*" {
+    return left * right
+  }
+  if op == "/" {
+    if right == 0 {
+      error = True
+      display = "Error"
+      pending_op = ""
+      fresh = True
+      return 0.0
+    }
+    return left / right
+  }
+  return right
+}
+
+func input_digit(d) {
+  if error {
+    clear_all()
+  }
+  if fresh {
+    display = d
+    fresh = False
+  } else {
+    if display == "0" {
+      display = d
+    } else {
+      if len(display) < 14 {
+        display = display + d
+      }
+    }
+  }
+}
+
+func input_dot() {
+  if error {
+    clear_all()
+  }
+  if fresh {
+    display = "0."
+    fresh = False
+    return null
+  }
+  if display.contains(".") {
+    return null
+  }
+  if len(display) < 14 {
+    display = display + "."
+  }
+  return null
+}
+
+func input_op(op) {
+  if error {
+    return null
+  }
+  var value = display_value()
+  if pending_op != "" and not fresh {
+    accumulator = apply_op(accumulator, pending_op, value)
+    if error {
+      return null
+    }
+    set_display_from(accumulator)
+  } else {
+    accumulator = value
+  }
+  pending_op = op
+  fresh = True
+  return null
+}
+
+func input_equals() {
+  if error {
+    return null
+  }
+  if pending_op == "" {
+    return null
+  }
+  var value = display_value()
+  accumulator = apply_op(accumulator, pending_op, value)
+  if error {
+    return null
+  }
+  set_display_from(accumulator)
+  pending_op = ""
+  fresh = True
+  return null
+}
+
+func toggle_sign() {
+  if error {
+    return null
+  }
+  if display == "0" or display == "0." {
+    return null
+  }
+  if display[0] == "-" {
+    var out = ""
+    var i = 1
+    while i < len(display) {
+      out = out + display[i]
+      i = i + 1
+    }
+    display = out
+  } else {
+    display = "-" + display
+  }
+  fresh = False
+  return null
+}
+
+func percent() {
+  if error {
+    return null
+  }
+  var value = display_value() / 100.0
+  set_display_from(value)
+  fresh = True
+  return null
+}
+
+func handle_action(label) {
+  if label == "C" {
+    clear_all()
+  } elif label == "+/-" {
+    toggle_sign()
+  } elif label == "%" {
+    percent()
+  } elif label == "." {
+    input_dot()
+  } elif label == "=" {
+    input_equals()
+  } elif label == "+" or label == "-" or label == "*" or label == "/" {
+    input_op(label)
+  } elif label == "<-" {
+    chop_display()
+  } else {
+    input_digit(label)
+  }
+}
+
+# ─── keyboard edge state ──────────────────────────────────────────────────────
+
+func set_at(arr, i, value) {
+  return arr.remove_at(i).insert(i, value)
+}
+
+var prev_digit = [False, False, False, False, False, False, False, False, False, False]
+var prev_enter = False
+var prev_backspace = False
+var prev_clear = False
+
+func digit_pressed(win, n) {
+  var down = gui.key_down(win, str(n))
+  var was = prev_digit[n]
+  prev_digit = set_at(prev_digit, n, down)
+  if down and not was {
+    return True
+  }
+  return False
+}
+
+# ─── layout ───────────────────────────────────────────────────────────────────
+
+var win_w = 340
+var win_h = 520
+
+var win = gui.window({
+  title: "Vanta Calculator",
+  width: win_w,
+  height: win_h
+})
+
+var bg = 0x141820
+var panel = 0x1e2530
+var display_bg = 0x0b0e14
+var ink = 0xf2f4f7
+var accent = 0xf0a202
+var digit_bg = 0x2a3344
+var op_bg = 0x3d4a63
+var eq_bg = 0xc97800
+var clear_bg = 0x5c3a3a
+
+var margin = 16
+var gap = 10
+var btn_w = 70
+var btn_h = 58
+var grid_x = margin
+var grid_y = 150
+
+func btn(win, label, col, row, color) {
+  var x = grid_x + col * (btn_w + gap)
+  var y = grid_y + row * (btn_h + gap)
+  gui.fill_rect(win, x - 1, y - 1, btn_w + 2, btn_h + 2, color)
+  return gui.button(win, label, x, y, btn_w, btn_h)
+}
+
+func btn_wide(win, label, col, row, cols, color) {
+  var x = grid_x + col * (btn_w + gap)
+  var y = grid_y + row * (btn_h + gap)
+  var w = cols * btn_w + (cols - 1) * gap
+  gui.fill_rect(win, x - 1, y - 1, w + 2, btn_h + 2, color)
+  return gui.button(win, label, x, y, w, btn_h)
+}
+
+# ─── main loop ────────────────────────────────────────────────────────────────
+
+while gui.is_open(win) {
+  gui.frame(win)
+  gui.clear(win, bg)
+
+  gui.fill_rect(win, 0, 0, win_w, 44, panel)
+  gui.text(win, margin, 14, "CALCULATOR", ink, 2)
+
+  gui.fill_rect(win, margin, 56, win_w - margin * 2, 78, display_bg)
+  gui.stroke_rect(win, margin, 56, win_w - margin * 2, 78, 0x2f3848)
+
+  var op_label = pending_op
+  if op_label == "" {
+    op_label = " "
+  }
+  gui.text(win, margin + 12, 68, op_label, accent, 1)
+
+  var scale = 3
+  if len(display) > 9 {
+    scale = 2
+  }
+  if len(display) > 12 {
+    scale = 1
+  }
+  var text_w = len(display) * 8 * scale
+  var tx = win_w - margin - 14 - text_w
+  if tx < margin + 12 {
+    tx = margin + 12
+  }
+  gui.text(win, tx, 92, display, ink, scale)
+
+  if btn(win, "C", 0, 0, clear_bg) { handle_action("C") }
+  if btn(win, "+/-", 1, 0, op_bg) { handle_action("+/-") }
+  if btn(win, "%", 2, 0, op_bg) { handle_action("%") }
+  if btn(win, "/", 3, 0, accent) { handle_action("/") }
+
+  if btn(win, "7", 0, 1, digit_bg) { handle_action("7") }
+  if btn(win, "8", 1, 1, digit_bg) { handle_action("8") }
+  if btn(win, "9", 2, 1, digit_bg) { handle_action("9") }
+  if btn(win, "*", 3, 1, accent) { handle_action("*") }
+
+  if btn(win, "4", 0, 2, digit_bg) { handle_action("4") }
+  if btn(win, "5", 1, 2, digit_bg) { handle_action("5") }
+  if btn(win, "6", 2, 2, digit_bg) { handle_action("6") }
+  if btn(win, "-", 3, 2, accent) { handle_action("-") }
+
+  if btn(win, "1", 0, 3, digit_bg) { handle_action("1") }
+  if btn(win, "2", 1, 3, digit_bg) { handle_action("2") }
+  if btn(win, "3", 2, 3, digit_bg) { handle_action("3") }
+  if btn(win, "+", 3, 3, accent) { handle_action("+") }
+
+  if btn_wide(win, "0", 0, 4, 2, digit_bg) { handle_action("0") }
+  if btn(win, ".", 2, 4, digit_bg) { handle_action(".") }
+  if btn(win, "=", 3, 4, eq_bg) { handle_action("=") }
+
+  for n in range(10) {
+    if digit_pressed(win, n) {
+      handle_action(str(n))
+    }
+  }
+
+  var enter_down = gui.key_down(win, "enter")
+  if enter_down and not prev_enter {
+    handle_action("=")
+  }
+  prev_enter = enter_down
+
+  var back_down = gui.key_down(win, "backspace")
+  if back_down and not prev_backspace {
+    handle_action("<-")
+  }
+  prev_backspace = back_down
+
+  var clear_down = gui.key_down(win, "c")
+  if clear_down and not prev_clear {
+    handle_action("C")
+  }
+  prev_clear = clear_down
+
+  if gui.key_down(win, "escape") {
+    gui.close(win)
+  } else {
+    gui.present(win)
+  }
+}
+
+print("calculator closed")

@@ -151,6 +151,10 @@
         {
           "name": "keyword.control.vantascript",
           "match": "\\b(for|in|while|iterate|if|elif|else|break|continue|return|import|export|from|as|builtin|interface|free|read)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.vantascript",
+          "match": "\\b(and|or|not)\\b"
         }
       ]
     },
@@ -246,6 +250,10 @@
         {
           "name": "keyword.operator.assignment.vantascript",
           "match": "\\+=|-=|\\*=|/=|="
+        },
+        {
+          "name": "keyword.operator.logical.vantascript",
+          "match": "&&|\\|\\||!"
         },
         {
           "name": "keyword.operator.comparison.vantascript",

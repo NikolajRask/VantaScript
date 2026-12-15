@@ -16,7 +16,7 @@ Then visit `http://localhost:8080`.
 
 ## Status
 
-Minimal scaffold: lexer → parser → tree-walking interpreter. Supports `print`/`range`/`len`/`str`/`int`/`float`/`type`/`read`/`input`/`eval`, strings (including methods like `split` / `replace`), ints, floats, bools, arrays (including methods like `contains` / `append` / `sort`), tuples, objects, `interface` / `interface free`, `func`, `var`/`const`, `for`, `while`, `import`/`export` modules, and the native `random` / `math` / `time` / `json` / `test` stdlibs.
+Minimal scaffold: lexer → parser → tree-walking interpreter. Supports `print`/`range`/`len`/`str`/`int`/`float`/`type`/`read`/`input`/`eval`, strings (including methods like `split` / `replace`), ints, floats, bools, arrays (including methods like `contains` / `append` / `sort`), tuples, objects, `interface` / `interface free`, `func`, `var`/`const`, `for`, `while`, `import`/`export` modules, and the native `random` / `math` / `time` / `json` / `test` / `graph` stdlibs.
 
 ## Build & run
 
@@ -66,7 +66,7 @@ ln -sfn "$(pwd)/editors/vscode" "$HOME/.vscode/extensions/vantascript.vantascrip
 
 Then run **Developer: Reload Window**. In the status bar, language mode should say **VantaScript** (not Plain Text / TypeScript).
 
-After `import math from "math"` (or `random` / `time` / `json` / `test`), typing `math.` / `random.` / `time.` / `json.` / `test.` suggests members. Import paths also suggest those module names.
+After `import math from "math"` (or `random` / `time` / `json` / `test` / `graph`), typing `math.` / `random.` / `time.` / `json.` / `test.` / `graph.` suggests members. Import paths also suggest those module names.
 
 `.vnt` files use a teal Material Icon Theme clone (TypeScript-style badge). A custom **VS** badge SVG also lives in `editors/vscode/icons/` for a future dedicated icon theme.
 
@@ -210,6 +210,25 @@ while n < 3 {
 ```
 
 `==` / `!=` work on values of the same kind (ints and floats may compare across kinds). `<` `>` `<=` `>=` require numeric operands.
+
+## Logical operators
+
+```vnt
+if x and y { }     # also: x && y
+if x or y { }      # also: x || y
+if not x { }       # also: !x
+```
+
+Operands must be booleans (same rule as `if` / `while`). `and` / `or` short-circuit. Precedence (low → high): `or` / `||`, then `and` / `&&`, then comparisons; `not` / `!` bind with unary `-`.
+
+## Ternary
+
+```vnt
+var text = (age < 18) ? "Minor" : "Adult"
+var text = age < 18 ? "Minor" : age < 65 ? "Adult" : "Senior"
+```
+
+Condition must be a boolean. Only the taken branch is evaluated. Right-associative (nested `else` without extra parens).
 
 ## Arithmetic
 
@@ -447,6 +466,33 @@ if r.ok == False {
 
 Also: `neq`, `is_true`, `is_false`, `is_null`, `type_is`, and `fail(message)`. Signatures live in [`stdlib/test.vnt`](stdlib/test.vnt). See [`examples/test_demo.vnt`](examples/test_demo.vnt).
 
+## Graph stdlib
+
+Built-in matplotlib-style plotting module. Series accumulate on a stateful current figure; render with `show()` (interactive window) or `savefig("out.png")`:
+
+```vnt
+import graph from "graph"
+import math from "math"
+
+var xs = []
+var ys = []
+for i in range(100) {
+  xs.append(i / 10.0)
+  ys.append(math.sin(i / 10.0))
+}
+
+graph.plot(xs, ys, { label: "sin", color: "b" })
+graph.title("Sine")
+graph.xlabel("x")
+graph.ylabel("y")
+graph.grid(True)
+graph.legend(True)
+graph.savefig("sine.png")
+# graph.show()
+```
+
+Also: `figure`, `clf`, `subplot`, `scatter`, `bar`, `hist`, `pie`, `xlim`/`ylim`, `close`. Colors accept `0xRRGGBB`, `"#RRGGBB"`, or letter codes (`r`/`g`/`b`/…). Signatures live in [`stdlib/graph.vnt`](stdlib/graph.vnt). See [`examples/graph_demo.vnt`](examples/graph_demo.vnt).
+
 ## Objects and interfaces
 
 Object literals use identifier keys (trailing commas allowed). Interfaces describe shapes; `interface free` allows extra fields.
@@ -472,5 +518,4 @@ Without `free`, the interface is sealed: extra fields on create or `obj.extra = 
 
 ## Roadmap (later)
 
-- Logical operators (`and` / `or` / `not`)
 - Fuller typechecking and richer collection APIs

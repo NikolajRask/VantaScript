@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Builtins — VantaScript</title>
-  <meta name="description" content="Reference for print, range, len, str, int, float, type, read, input, eval, string methods, and the random / math / time stdlibs." />
+  <meta name="description" content="Reference for print, range, len, str, int, float, type, read, input, string methods, and the random / math / time stdlibs." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -93,11 +93,6 @@
               <td><code>input()</code> / <code>input(prompt)</code></td>
               <td>Write an optional string prompt (no newline), read one line from stdin, return it without the trailing newline.</td>
             </tr>
-            <tr>
-              <td><code>eval</code></td>
-              <td><code>eval(code) -&gt; any</code></td>
-              <td>Parse and run a VantaScript string in the current environment; returns the last expression value (or <code>null</code>).</td>
-            </tr>
           </tbody>
         </table>
 
@@ -110,11 +105,7 @@ print(int("7"), int(3.9), int(True))
 print(float(3), float("2.5"))
 print(type(1.5))
 var age: string = input("What is your age? ")
-print(age)
-print(eval("1 + 2 * 3"))
-var x = 10
-eval("x = x + 1")
-print(x)</code></pre>
+print(age)</code></pre>
 
         <h2>Signature declarations</h2>
         <p>For docs and editors you can write signature-only lines (no body). The runtime ignores them as definitions:</p>

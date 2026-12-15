@@ -1,0 +1,159 @@
+# Graph gallery — multi-panel demo of the graph stdlib.
+# Escape / close the window to exit.
+#
+# Run:  cargo run -- demos/graph_demo.vnt
+
+import graph from "graph"
+import math from "math"
+import random from "random"
+
+random.seed(42)
+
+# ─── sample data ──────────────────────────────────────────────────────────────
+
+var t = []
+var sine = []
+var cosine = []
+var envelope = []
+var envelope_neg = []
+var damped = []
+
+var i = 0
+while i < 240 {
+  var x = i / 20.0
+  var env = math.exp(-x / 8.0)
+  t = t.append(x)
+  sine = sine.append(math.sin(x))
+  cosine = cosine.append(math.cos(x * 0.85))
+  envelope = envelope.append(env)
+  envelope_neg = envelope_neg.append(-env)
+  damped = damped.append(env * math.sin(x * 2.2))
+  i = i + 1
+}
+
+# 5-petal rose curve (polar → cartesian)
+var rose_x = []
+var rose_y = []
+i = 0
+while i < 360 {
+  var theta = i * math.PI / 180.0
+  var r = math.cos(5.0 * theta)
+  rose_x = rose_x.append(r * math.cos(theta))
+  rose_y = rose_y.append(r * math.sin(theta))
+  i = i + 1
+}
+
+# Noisy trend + Box–Muller samples for a histogram
+var scatter_x = []
+var scatter_y = []
+var trend_x = []
+var trend_y = []
+var samples = []
+
+i = 0
+while i < 80 {
+  var sx = i / 10.0
+  var noise = (random.int(0, 200) - 100) / 80.0
+  scatter_x = scatter_x.append(sx)
+  scatter_y = scatter_y.append(0.55 * sx + 1.2 + noise)
+  i = i + 1
+}
+
+i = 0
+while i < 40 {
+  var tx = i / 5.0
+  trend_x = trend_x.append(tx)
+  trend_y = trend_y.append(0.55 * tx + 1.2)
+  i = i + 1
+}
+
+i = 0
+while i < 300 {
+  var u1 = (random.int(1, 9999) + 0.0) / 10000.0
+  var u2 = (random.int(1, 9999) + 0.0) / 10000.0
+  var z = math.sqrt(-2.0 * math.log(u1)) * math.cos(math.TAU * u2)
+  samples = samples.append(z * 1.4 + 5.0)
+  i = i + 1
+}
+
+var months = [0, 1, 2, 3, 4, 5]
+var revenue = [42, 55, 48, 71, 63, 88]
+var costs = [28, 31, 35, 40, 38, 45]
+
+# ─── 2×3 gallery ──────────────────────────────────────────────────────────────
+
+graph.figure({ title: "Vanta Graph Gallery", width: 1100, height: 720 })
+
+# (1) Harmonics + damped wave
+graph.subplot(2, 3, 1)
+graph.plot(t, sine, { label: "sin", color: "#1f77b4", linewidth: 2 })
+graph.plot(t, cosine, { label: "cos", color: "#ff7f0e", linewidth: 2, linestyle: "--" })
+graph.plot(t, damped, { label: "damped", color: "#2ca02c", linewidth: 2 })
+graph.plot(t, envelope, { label: "envelope", color: "#d62728", linewidth: 1, linestyle: "--" })
+graph.plot(t, envelope_neg, { color: "#d62728", linewidth: 1, linestyle: "--" })
+graph.title("Harmonics")
+graph.xlabel("t")
+graph.ylabel("amp")
+graph.grid(True)
+graph.legend(True)
+graph.ylim(-1.3, 1.3)
+
+# (2) Polar rose
+graph.subplot(2, 3, 2)
+graph.plot(rose_x, rose_y, { label: "5-petal rose", color: "#9467bd", linewidth: 2 })
+graph.title("Rose curve")
+graph.xlabel("x")
+graph.ylabel("y")
+graph.grid(True)
+graph.legend(True)
+graph.xlim(-1.15, 1.15)
+graph.ylim(-1.15, 1.15)
+
+# (3) Scatter with trend line
+graph.subplot(2, 3, 3)
+graph.scatter(scatter_x, scatter_y, { label: "samples", color: "#17becf", size: 3 })
+graph.plot(trend_x, trend_y, { label: "trend", color: "#d62728", linewidth: 2 })
+graph.title("Noisy trend")
+graph.xlabel("x")
+graph.ylabel("y")
+graph.grid(True)
+graph.legend(True)
+
+# (4) Normal-ish histogram
+graph.subplot(2, 3, 4)
+graph.hist(samples, 18, { label: "N(5, 1.4)", color: "#8c564b" })
+graph.title("Histogram")
+graph.xlabel("value")
+graph.ylabel("count")
+graph.grid(True)
+graph.legend(True)
+
+# (5) Grouped-style bars (revenue vs costs)
+graph.subplot(2, 3, 5)
+graph.bar(months, revenue, { label: "revenue", color: "#2ca02c", width: 0.35 })
+graph.bar(
+  [0.35, 1.35, 2.35, 3.35, 4.35, 5.35],
+  costs,
+  { label: "costs", color: "#ff7f0e", width: 0.35 }
+)
+graph.title("Monthly")
+graph.xlabel("month")
+graph.ylabel("$")
+graph.grid(True)
+graph.legend(True)
+
+# (6) Pie
+graph.subplot(2, 3, 6)
+graph.pie(
+  [35, 25, 20, 12, 8],
+  {
+    labels: ["core", "cloud", "tools", "docs", "other"],
+    colors: ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd"],
+  }
+)
+graph.title("Mix")
+
+graph.savefig("demos/graph_demo.png")
+print("saved demos/graph_demo.png")
+print("showing gallery — Escape / close to exit")
+graph.show()

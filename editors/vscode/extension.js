@@ -26,10 +26,10 @@ function findStdlibAliases(document) {
 
   // `import name from "math"` (no `as`) → whole module bound as `name`
   const whole =
-    /\bimport\s+([A-Za-z_][\w]*)\s+from\s+["'](math|random|time|json|fetch|test|gui|chess)(?:\.vnt)?["'](?!\s+as\b)/g;
+    /\bimport\s+([A-Za-z_][\w]*)\s+from\s+["'](math|random|time|json|fetch|test|gui|chess|graph)(?:\.vnt)?["'](?!\s+as\b)/g;
   // `import * from "math" as alias`
   const star =
-    /\bimport\s+\*\s+from\s+["'](math|random|time|json|fetch|test|gui|chess)(?:\.vnt)?["']\s+as\s+([A-Za-z_][\w]*)/g;
+    /\bimport\s+\*\s+from\s+["'](math|random|time|json|fetch|test|gui|chess|graph)(?:\.vnt)?["']\s+as\s+([A-Za-z_][\w]*)/g;
 
   let m;
   while ((m = whole.exec(text)) !== null) {
@@ -48,6 +48,7 @@ function findStdlibAliases(document) {
   if (!aliases.has("test")) aliases.set("test", "test");
   if (!aliases.has("gui")) aliases.set("gui", "gui");
   if (!aliases.has("chess")) aliases.set("chess", "chess");
+  if (!aliases.has("graph")) aliases.set("graph", "graph");
 
   return aliases;
 }
@@ -142,7 +143,7 @@ function activate(context) {
           return undefined;
         }
 
-        return ["math", "random", "time", "json", "fetch", "test", "gui", "chess"].map((name) => {
+        return ["math", "random", "time", "json", "fetch", "test", "gui", "chess", "graph"].map((name) => {
           const item = new vscode.CompletionItem(
             name,
             vscode.CompletionItemKind.Module
@@ -157,6 +158,7 @@ function activate(context) {
             test: "Native test module — soft checks and hard asserts",
             gui: "Native gui module — immediate-mode window UI",
             chess: "Native chess module — rules engine for hotseat play",
+            graph: "Native graph module — matplotlib-style plotting",
           };
           item.documentation = new vscode.MarkdownString(docs[name]);
           item.insertText = name;

@@ -1,0 +1,56 @@
+# Native stdlib module `graph` (implemented by the runtime).
+# Import:
+#   import graph from "graph"
+#   import * from "graph" as graph
+#
+# Matplotlib-style stateful plotting. Typical usage:
+#   graph.plot(xs, ys)
+#   graph.title("Sine")
+#   graph.xlabel("x")
+#   graph.ylabel("y")
+#   graph.grid(True)
+#   graph.show()
+#   # or: graph.savefig("out.png")
+#
+# Colors: 0xRRGGBB int, "#RRGGBB" string, or letter codes b/g/r/c/m/y/k/w.
+# Style strings (plot): "-", "--", "o", "o-", "r-", "bo", etc.
+#
+# Figure / axes:
+# graph.figure() -> null
+# graph.figure(options: object) -> null
+#   options: title: string, width: int, height: int
+# graph.clf() -> null
+# graph.subplot(rows: int, cols: int, index: int) -> null   # 1-based index
+# graph.title(text: string) -> null
+# graph.xlabel(text: string) -> null
+# graph.ylabel(text: string) -> null
+# graph.xlim(lo: float, hi: float) -> null
+# graph.ylim(lo: float, hi: float) -> null
+# graph.legend() -> null
+# graph.legend(show: bool) -> null
+# graph.grid() -> null
+# graph.grid(show: bool) -> null
+#
+# Series:
+# graph.plot(y: float[]) -> null
+# graph.plot(y: float[], style: string|object) -> null
+# graph.plot(x: float[], y: float[]) -> null
+# graph.plot(x: float[], y: float[], style: string|object) -> null
+#   style object: color, label, linewidth, linestyle, marker
+# graph.scatter(x: float[], y: float[]) -> null
+# graph.scatter(x: float[], y: float[], options: object) -> null
+#   options: color, label, size
+# graph.bar(x: float[], height: float[]) -> null
+# graph.bar(x: float[], height: float[], options: object) -> null
+#   options: color, label, width
+# graph.hist(values: float[]) -> null
+# graph.hist(values: float[], bins: int) -> null
+# graph.hist(values: float[], bins: int, options: object) -> null
+# graph.pie(sizes: float[]) -> null
+# graph.pie(sizes: float[], options: object) -> null
+#   options: labels: string[], colors: (int|string)[]
+#
+# Output:
+# graph.show() -> null          # open interactive window (Escape/close to exit)
+# graph.savefig(path: string) -> null   # path must end with .png
+# graph.close() -> null         # discard current figure

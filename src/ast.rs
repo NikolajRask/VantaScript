@@ -13,6 +13,8 @@ pub enum BinaryOp {
     GreaterEqual,
     Less,
     LessEqual,
+    And,
+    Or,
     Add,
     Sub,
     Mul,
@@ -83,10 +85,16 @@ pub enum Expr {
         field: String,
     },
     UnaryNeg(Box<Expr>),
+    UnaryNot(Box<Expr>),
     Binary {
         left: Box<Expr>,
         op: BinaryOp,
         right: Box<Expr>,
+    },
+    Ternary {
+        condition: Box<Expr>,
+        then_expr: Box<Expr>,
+        else_expr: Box<Expr>,
     },
     Call {
         callee: Box<Expr>,

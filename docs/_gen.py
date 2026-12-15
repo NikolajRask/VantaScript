@@ -274,7 +274,6 @@ PAGES["guide/index.html"] = (
 
         <h2>Not yet</h2>
         <ul>
-          <li>Logical operators (<code>and</code> / <code>or</code> / <code>not</code>)</li>
           <li>Methods on collections, classes, closures</li>
           <li>First-class functions (functions are named, not values)</li>
         </ul>
@@ -553,10 +552,10 @@ print(x.h)</code></pre>
 
 PAGES["guide/operators.html"] = (
     "Operators",
-    "Arithmetic, comparison, and operator precedence in VantaScript.",
+    "Arithmetic, comparison, logical operators, and precedence in VantaScript.",
     """
         <h1>Operators</h1>
-        <p class="lead">Arithmetic and comparisons work on ints and floats; <code>+</code> also concatenates strings. There are no logical <code>and</code>/<code>or</code>/<code>not</code> yet.</p>
+        <p class="lead">Arithmetic and comparisons work on ints and floats; <code>+</code> also concatenates strings. Logical <code>and</code> / <code>or</code> / <code>not</code> (and <code>&amp;&amp;</code> / <code>||</code> / <code>!</code>) require boolean operands.</p>
 
         <h2>Arithmetic</h2>
         <pre class="vnt"><code>2 + 3      # add (also string concat)
@@ -581,15 +580,29 @@ PAGES["guide/operators.html"] = (
 1 == 1.0</code></pre>
         <p><code>==</code> / <code>!=</code> compare structurally (ints and floats may compare across kinds). Ordered compares (<code>&lt;</code> <code>&gt;</code> <code>&lt;=</code> <code>&gt;=</code>) require numeric operands.</p>
 
+        <h2>Logical</h2>
+        <pre class="vnt"><code>if x and y { }     # also: x &amp;&amp; y
+if x or y { }      # also: x || y
+if not x { }       # also: !x</code></pre>
+        <p>Operands must be booleans (same rule as <code>if</code> / <code>while</code>). <code>and</code> / <code>or</code> short-circuit.</p>
+
+        <h2>Ternary</h2>
+        <pre class="vnt"><code>var text = (age &lt; 18) ? "Minor" : "Adult"
+var text = age &lt; 18 ? "Minor" : age &lt; 65 ? "Adult" : "Senior"</code></pre>
+        <p>Condition must be a boolean. Only the taken branch is evaluated. Right-associative, so nested <code>else</code> chains work without extra parentheses.</p>
+
         <h2>Precedence</h2>
         <p>From high to low:</p>
         <ol>
           <li>Primary: index <code>[]</code>, call <code>()</code>, member <code>.</code></li>
-          <li>Unary <code>-</code></li>
+          <li>Unary <code>-</code> / <code>not</code> / <code>!</code></li>
           <li><code>**</code> (right-associative)</li>
           <li><code>*</code> <code>/</code> <code>//</code> <code>%</code></li>
           <li><code>+</code> <code>-</code></li>
           <li>Comparisons</li>
+          <li><code>and</code> / <code>&amp;&amp;</code></li>
+          <li><code>or</code> / <code>||</code></li>
+          <li>Ternary <code>? :</code> (right-associative)</li>
         </ol>
 """,
 )

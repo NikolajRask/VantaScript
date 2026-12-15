@@ -160,6 +160,7 @@ enum NativeModule {
     Test,
     Gui,
     Chess,
+    Graph,
 }
 
 #[derive(Debug, Clone)]
@@ -280,6 +281,17 @@ impl ModuleData {
             explicit_exports: crate::stdlib_chess::chess_export_set(),
             status: ModuleStatus::Ready,
             native: Some(NativeModule::Chess),
+        }
+    }
+
+    fn native_graph() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_graph::graph_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Graph),
         }
     }
 }
@@ -1115,6 +1127,10 @@ impl<W: Write> Interpreter<W> {
                     1,
                 )),
             },
+            Expr::UnaryNot(inner) => {
+                let value = self.eval_expr(inner)?;
+                Ok(Value::Bool(!value.as_bool()?))
+            }
             Expr::Identifier(name) => self
                 .lookup(name)
                 .cloned()
@@ -1156,10 +1172,39 @@ impl<W: Write> Interpreter<W> {
                 index_value(&object_val, &index_val)
             }
             Expr::Member { object, field } => self.eval_member(object, field),
-            Expr::Binary { left, op, right } => {
-                let left_val = self.eval_expr(left)?;
-                let right_val = self.eval_expr(right)?;
-                eval_binary(*op, &left_val, &right_val)
+            Expr::Binary { left, op, right } => match op {
+                BinaryOp::And => {
+                    let left_val = self.eval_expr(left)?;
+                    if !left_val.as_bool()? {
+                        return Ok(Value::Bool(false));
+                    }
+                    let right_val = self.eval_expr(right)?;
+                    Ok(Value::Bool(right_val.as_bool()?))
+                }
+                BinaryOp::Or => {
+                    let left_val = self.eval_expr(left)?;
+                    if left_val.as_bool()? {
+                        return Ok(Value::Bool(true));
+                    }
+                    let right_val = self.eval_expr(right)?;
+                    Ok(Value::Bool(right_val.as_bool()?))
+                }
+                _ => {
+                    let left_val = self.eval_expr(left)?;
+                    let right_val = self.eval_expr(right)?;
+                    eval_binary(*op, &left_val, &right_val)
+                }
+            },
+            Expr::Ternary {
+                condition,
+                then_expr,
+                else_expr,
+            } => {
+                if self.eval_expr(condition)?.as_bool()? {
+                    self.eval_expr(then_expr)
+                } else {
+                    self.eval_expr(else_expr)
+                }
             }
             Expr::Call { callee, args } => self.eval_call(callee, args),
         }
@@ -1198,6 +1243,8 @@ impl<W: Write> Interpreter<W> {
                         && crate::stdlib_gui::is_gui_function(field)
                     || matches!(module.native, Some(NativeModule::Chess))
                         && crate::stdlib_chess::is_chess_function(field)
+                    || matches!(module.native, Some(NativeModule::Graph))
+                        && crate::stdlib_graph::is_graph_function(field)
                 {
                     return Err(VantaError::new(
                         format!("`{field}` is a function; call it with `()`"),
@@ -1350,6 +1397,14 @@ impl<W: Write> Interpreter<W> {
                 values.push(self.eval_expr(arg)?);
             }
             return crate::stdlib_chess::call_chess(field, &values);
+        }
+
+        if let Some(NativeModule::Graph) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_graph::call_graph(field, &values);
         }
 
         let function = {
@@ -1737,6 +1792,7 @@ impl<W: Write> Interpreter<W> {
             crate::stdlib_test::TEST_MODULE_KEY => ModuleData::native_test(),
             crate::stdlib_gui::GUI_MODULE_KEY => ModuleData::native_gui(),
             crate::stdlib_chess::CHESS_MODULE_KEY => ModuleData::native_chess(),
+            crate::stdlib_graph::GRAPH_MODULE_KEY => ModuleData::native_graph(),
             _ => {
                 return Err(VantaError::new(
                     format!("unknown stdlib module `{import_path}`"),
@@ -1825,6 +1881,7 @@ fn native_stdlib_key(import_path: &str) -> Option<&'static str> {
         "test" => Some(crate::stdlib_test::TEST_MODULE_KEY),
         "gui" => Some(crate::stdlib_gui::GUI_MODULE_KEY),
         "chess" => Some(crate::stdlib_chess::CHESS_MODULE_KEY),
+        "graph" => Some(crate::stdlib_graph::GRAPH_MODULE_KEY),
         _ => None,
     }
 }
@@ -1888,7 +1945,8 @@ fn exported_names(module: &ModuleData) -> HashSet<String> {
                 | NativeModule::Fetch
                 | NativeModule::Test
                 | NativeModule::Gui
-                | NativeModule::Chess,
+                | NativeModule::Chess
+                | NativeModule::Graph,
         )
     ) {
         return module.explicit_exports.clone();
@@ -2076,7 +2134,9 @@ fn expr_type_hint(expr: &Expr) -> &'static str {
         Expr::Index { .. } => "index",
         Expr::Member { .. } => "member",
         Expr::UnaryNeg(_) => "unary",
+        Expr::UnaryNot(_) => "unary",
         Expr::Binary { .. } => "binary",
+        Expr::Ternary { .. } => "ternary",
         Expr::Call { .. } => "call",
     }
 }
@@ -2149,6 +2209,7 @@ fn index_value(object: &Value, index: &Value) -> Result<Value> {
 
 fn eval_binary(op: BinaryOp, left: &Value, right: &Value) -> Result<Value> {
     match op {
+        BinaryOp::And | BinaryOp::Or => unreachable!("logical ops are short-circuited in eval_expr"),
         BinaryOp::EqualEqual => Ok(Value::Bool(values_equal(left, right))),
         BinaryOp::BangEqual => Ok(Value::Bool(!values_equal(left, right))),
         BinaryOp::Greater
@@ -2353,6 +2414,8 @@ fn op_symbol(op: BinaryOp) -> &'static str {
         BinaryOp::GreaterEqual => ">=",
         BinaryOp::Less => "<",
         BinaryOp::LessEqual => "<=",
+        BinaryOp::And => "and",
+        BinaryOp::Or => "or",
         BinaryOp::Add => "+",
         BinaryOp::Sub => "-",
         BinaryOp::Mul => "*",
@@ -2507,6 +2570,74 @@ if 3 >= 3 { print("ge") }
 if 2 <= 3 { print("le") }
 "#;
         assert_eq!(run(source), "eq\nne\ngt\nlt\nge\nle\n");
+    }
+
+    #[test]
+    fn logical_operators() {
+        let source = r#"
+if True and True { print("and") }
+if True && True { print("amp") }
+if False or True { print("or") }
+if False || True { print("pipe") }
+if not False { print("not") }
+if !False { print("bang") }
+if True and False or True { print("prec") }
+if not False and True { print("unot") }
+"#;
+        assert_eq!(
+            run(source),
+            "and\namp\nor\npipe\nnot\nbang\nprec\nunot\n"
+        );
+    }
+
+    #[test]
+    fn logical_short_circuit() {
+        let source = r#"
+func boom() {
+  print("boom")
+  return True
+}
+if False and boom() { print("no") }
+if True or boom() { print("yes") }
+"#;
+        assert_eq!(run(source), "yes\n");
+    }
+
+    #[test]
+    fn logical_requires_bool() {
+        assert!(run_err("if 1 and True { print(\"x\") }").contains("expected `bool`"));
+        assert!(run_err("if not 1 { print(\"x\") }").contains("expected `bool`"));
+    }
+
+    #[test]
+    fn ternary_operator() {
+        let source = r#"
+var age = 16
+print((age < 18) ? "Minor" : "Adult")
+age = 30
+print(age < 18 ? "Minor" : age < 65 ? "Adult" : "Senior")
+age = 70
+print(age < 18 ? "Minor" : age < 65 ? "Adult" : "Senior")
+"#;
+        assert_eq!(run(source), "Minor\nAdult\nSenior\n");
+    }
+
+    #[test]
+    fn ternary_short_circuits() {
+        let source = r#"
+func boom() {
+  print("boom")
+  return "x"
+}
+print(True ? "yes" : boom())
+print(False ? boom() : "no")
+"#;
+        assert_eq!(run(source), "yes\nno\n");
+    }
+
+    #[test]
+    fn ternary_requires_bool() {
+        assert!(run_err("print(1 ? \"a\" : \"b\")").contains("expected `bool`"));
     }
 
     #[test]
@@ -3338,6 +3469,60 @@ print(test.contains(1, 2))
 "#
         )
         .contains("expected string or array"));
+    }
+
+    #[test]
+    fn graph_stdlib_savefig_and_clf() {
+        let path = std::env::temp_dir().join("vanta_graph_test.png");
+        let path_str = path.to_string_lossy().replace('\\', "\\\\");
+        let source = format!(
+            r##"
+import graph from "graph"
+graph.figure({{ title: "Test", width: 320, height: 240 }})
+graph.plot([0, 1, 2, 3], [0, 1, 0, 1], {{ label: "wave", color: "b" }})
+graph.scatter([0, 2], [0, 0], {{ color: "r", size: 3 }})
+graph.title("Wave")
+graph.xlabel("x")
+graph.ylabel("y")
+graph.grid(True)
+graph.legend(True)
+graph.savefig("{path_str}")
+graph.clf()
+graph.bar([0, 1, 2], [3, 1, 4], {{ color: "#2ca02c" }})
+graph.hist([1, 2, 2, 3, 3, 3, 4], 4)
+graph.pie([1, 2, 3], {{ labels: ["a", "b", "c"] }})
+graph.subplot(1, 1, 1)
+graph.close()
+print("ok")
+"##
+        );
+        assert_eq!(run(&source), "ok\n");
+        assert!(path.is_file(), "expected PNG at {}", path.display());
+        let meta = std::fs::metadata(&path).unwrap();
+        assert!(meta.len() > 100, "PNG too small: {} bytes", meta.len());
+        let _ = std::fs::remove_file(&path);
+
+        assert!(run_err(
+            r#"
+import graph from "graph"
+graph.plot([1, 2], [1])
+"#
+        )
+        .contains("same length"));
+        assert!(run_err(
+            r#"
+import graph from "graph"
+graph.plot([1, 2])
+graph.savefig("out.jpg")
+"#
+        )
+        .contains(".png"));
+        let _ = run(
+            r#"
+import graph from "graph"
+graph.close()
+"#,
+        );
     }
 
     #[test]

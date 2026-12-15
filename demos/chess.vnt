@@ -4,29 +4,6 @@
 
 import gui from "gui"
 
-# ─── tiny boolean helpers (language has no && / || / !) ───────────────────────
-
-func and2(a, b) {
-  if a == False { return False }
-  return b
-}
-
-func and3(a, b, c) {
-  if a == False { return False }
-  if b == False { return False }
-  return c
-}
-
-func or2(a, b) {
-  if a { return True }
-  return b
-}
-
-func not_(a) {
-  if a { return False }
-  return True
-}
-
 # ─── board helpers ────────────────────────────────────────────────────────────
 
 func sq(file, rank) {
@@ -231,7 +208,7 @@ func square_attacked(target, by_color) {
   # King
   for dr in range(-1, 2) {
     for df2 in range(-1, 2) {
-      if and2(df2 == 0, dr == 0) {
+      if df2 == 0 and dr == 0 {
         # skip
       } else {
         var kf = tf + df2
@@ -262,7 +239,7 @@ func square_attacked(target, by_color) {
       if bc != "" {
         if owns_piece(bc, by_color) {
           var bk = piece_kind(bc)
-          if or2(bk == "b", bk == "q") {
+          if bk == "b" or bk == "q" {
             return True
           }
         }
@@ -284,7 +261,7 @@ func square_attacked(target, by_color) {
       if rc != "" {
         if owns_piece(rc, by_color) {
           var rk = piece_kind(rc)
-          if or2(rk == "r", rk == "q") {
+          if rk == "r" or rk == "q" {
             return True
           }
         }
@@ -345,30 +322,30 @@ func apply_move_raw(src, to) {
   # Castling rook shift
   if kind == "k" {
     var rank = rank_of(src)
-    if and2(src == sq(4, rank), to == sq(6, rank)) {
+    if src == sq(4, rank) and to == sq(6, rank) {
       board = set_sq(board, sq(5, rank), board[sq(7, rank)])
       board = set_sq(board, sq(7, rank), "")
     }
-    if and2(src == sq(4, rank), to == sq(2, rank)) {
+    if src == sq(4, rank) and to == sq(2, rank) {
       board = set_sq(board, sq(3, rank), board[sq(0, rank)])
       board = set_sq(board, sq(0, rank), "")
     }
   }
 
   # Castling rights
-  if and2(white, kind == "k") {
+  if white and kind == "k" {
     castle_wk = False
     castle_wq = False
   }
-  if and2(white == False, kind == "k") {
+  if white == False and kind == "k" {
     castle_bk = False
     castle_bq = False
   }
-  if and2(white, kind == "r") {
+  if white and kind == "r" {
     if src == 0 { castle_wq = False }
     if src == 7 { castle_wk = False }
   }
-  if and2(white == False, kind == "r") {
+  if white == False and kind == "r" {
     if src == 56 { castle_bq = False }
     if src == 63 { castle_bk = False }
   }
@@ -551,7 +528,7 @@ func gen_pseudo_from(src) {
   if kind == "k" {
     for dr in range(-1, 2) {
       for df in range(-1, 2) {
-        if and2(df == 0, dr == 0) {
+        if df == 0 and dr == 0 {
           # skip
         } else {
           var kf = f + df
@@ -772,7 +749,7 @@ while gui.is_open(win) {
   gui.text(win, info_x, 90, "Turn: " + turn, 0xc9c9c9, 1)
 
   var status_line = "Status: " + status
-  if and2(checked, status == "playing") {
+  if checked and status == "playing" {
     status_line = "Status: check"
   }
   gui.text(win, info_x, 114, status_line, 0xf4a261, 1)

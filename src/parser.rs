@@ -909,7 +909,77 @@ impl Parser {
     }
 
     fn parse_expression(&mut self) -> Result<Expr> {
-        self.parse_comparison()
+        self.parse_ternary()
+    }
+
+    fn parse_ternary(&mut self) -> Result<Expr> {
+        let condition = self.parse_or()?;
+        if !self.check(&TokenKind::Question) {
+            return Ok(condition);
+        }
+        self.advance();
+        self.skip_newlines();
+        let then_expr = self.parse_expression()?;
+        self.skip_newlines();
+        let colon_tok = self.peek().clone();
+        self.expect(&TokenKind::Colon).map_err(|_| {
+            VantaError::new(
+                "expected `:` in ternary expression",
+                colon_tok.line,
+                colon_tok.column,
+            )
+        })?;
+        self.skip_newlines();
+        let else_expr = self.parse_ternary()?;
+        Ok(Expr::Ternary {
+            condition: Box::new(condition),
+            then_expr: Box::new(then_expr),
+            else_expr: Box::new(else_expr),
+        })
+    }
+
+    fn parse_or(&mut self) -> Result<Expr> {
+        let mut expr = self.parse_and()?;
+        loop {
+            let is_or = match self.peek().kind {
+                TokenKind::Or | TokenKind::PipePipe => true,
+                _ => false,
+            };
+            if !is_or {
+                break;
+            }
+            self.advance();
+            self.skip_newlines();
+            let right = self.parse_and()?;
+            expr = Expr::Binary {
+                left: Box::new(expr),
+                op: BinaryOp::Or,
+                right: Box::new(right),
+            };
+        }
+        Ok(expr)
+    }
+
+    fn parse_and(&mut self) -> Result<Expr> {
+        let mut expr = self.parse_comparison()?;
+        loop {
+            let is_and = match self.peek().kind {
+                TokenKind::And | TokenKind::AmpAmp => true,
+                _ => false,
+            };
+            if !is_and {
+                break;
+            }
+            self.advance();
+            self.skip_newlines();
+            let right = self.parse_comparison()?;
+            expr = Expr::Binary {
+                left: Box::new(expr),
+                op: BinaryOp::And,
+                right: Box::new(right),
+            };
+        }
+        Ok(expr)
     }
 
     fn parse_comparison(&mut self) -> Result<Expr> {
@@ -990,6 +1060,11 @@ impl Parser {
             self.skip_newlines();
             let expr = self.parse_unary()?;
             Ok(Expr::UnaryNeg(Box::new(expr)))
+        } else if self.check(&TokenKind::Not) || self.check(&TokenKind::Bang) {
+            self.advance();
+            self.skip_newlines();
+            let expr = self.parse_unary()?;
+            Ok(Expr::UnaryNot(Box::new(expr)))
         } else {
             self.parse_primary()
         }
@@ -1427,6 +1502,66 @@ if a {
                 assert_eq!(elifs.len(), 1);
                 assert_eq!(elifs[0].0, Expr::Identifier("b".into()));
                 assert!(else_body.is_some());
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_logical_operators() {
+        let tokens = Lexer::new("if a and b or not c && d || !e { }")
+            .tokenize()
+            .unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::If { condition, .. } => {
+                assert_eq!(
+                    condition,
+                    &Expr::Binary {
+                        left: Box::new(Expr::Binary {
+                            left: Box::new(Expr::Binary {
+                                left: Box::new(Expr::Identifier("a".into())),
+                                op: BinaryOp::And,
+                                right: Box::new(Expr::Identifier("b".into())),
+                            }),
+                            op: BinaryOp::Or,
+                            right: Box::new(Expr::Binary {
+                                left: Box::new(Expr::UnaryNot(Box::new(Expr::Identifier(
+                                    "c".into()
+                                )))),
+                                op: BinaryOp::And,
+                                right: Box::new(Expr::Identifier("d".into())),
+                            }),
+                        }),
+                        op: BinaryOp::Or,
+                        right: Box::new(Expr::UnaryNot(Box::new(Expr::Identifier("e".into())))),
+                    }
+                );
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_ternary_right_associative() {
+        let tokens = Lexer::new(r#"var text = a ? "b" : c ? "d" : "e""#)
+            .tokenize()
+            .unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Var { initializer, .. } => {
+                assert_eq!(
+                    initializer,
+                    &Expr::Ternary {
+                        condition: Box::new(Expr::Identifier("a".into())),
+                        then_expr: Box::new(Expr::String("b".into())),
+                        else_expr: Box::new(Expr::Ternary {
+                            condition: Box::new(Expr::Identifier("c".into())),
+                            then_expr: Box::new(Expr::String("d".into())),
+                            else_expr: Box::new(Expr::String("e".into())),
+                        }),
+                    }
+                );
             }
             other => panic!("unexpected: {other:?}"),
         }

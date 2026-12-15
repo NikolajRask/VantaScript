@@ -1,0 +1,31 @@
+# Graph stdlib demo — sine + scatter + bar, then save PNG and show window.
+import graph from "graph"
+import math from "math"
+
+var xs = []
+var ys = []
+for i in range(100) {
+  var x = i / 10.0
+  xs.append(x)
+  ys.append(math.sin(x))
+}
+
+graph.figure({ title: "Vanta Graph Demo", width: 800, height: 600 })
+graph.plot(xs, ys, { label: "sin(x)", color: "b", linewidth: 2 })
+graph.scatter(xs, ys, { label: "samples", color: "r", size: 2 })
+graph.title("Sine wave")
+graph.xlabel("x")
+graph.ylabel("y")
+graph.grid(True)
+graph.legend(True)
+graph.savefig("examples/graph_demo.png")
+print("saved examples/graph_demo.png")
+
+graph.clf()
+graph.bar([0, 1, 2, 3], [3, 7, 2, 5], { label: "counts", color: "#2ca02c" })
+graph.title("Bar chart")
+graph.xlabel("category")
+graph.ylabel("value")
+graph.grid(True)
+graph.legend(True)
+graph.show()

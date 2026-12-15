@@ -1,0 +1,438 @@
+# Minesweeper — pure VantaScript.
+# Left click: reveal. Right click: flag / unflag.
+# First click is always safe. Escape closes the window.
+
+import gui from "gui"
+import random from "random"
+import time from "time"
+
+# ─── board config ─────────────────────────────────────────────────────────────
+
+var cols = 9
+var rows = 9
+var mine_count = 10
+var total = 81
+
+func cell_index(c, r) {
+  return r * cols + c
+}
+
+func col_of(i) {
+  return i % cols
+}
+
+func row_of(i) {
+  return i / cols
+}
+
+func on_board(c, r) {
+  if c < 0 { return False }
+  if r < 0 { return False }
+  if c >= cols { return False }
+  if r >= rows { return False }
+  return True
+}
+
+func set_at(arr, i, value) {
+  return arr.remove_at(i).insert(i, value)
+}
+
+func bools(n, value) {
+  var out = []
+  for i in range(n) {
+    out = out.append(value)
+  }
+  return out
+}
+
+func zeros(n) {
+  var out = []
+  for i in range(n) {
+    out = out.append(0)
+  }
+  return out
+}
+
+# ─── game state ───────────────────────────────────────────────────────────────
+
+var mines = bools(total, False)
+var revealed = bools(total, False)
+var flagged = bools(total, False)
+var adjacent = zeros(total)
+var status = "ready"
+var flags_left = mine_count
+var started_at = 0.0
+var elapsed = 0
+var mines_placed = False
+var prev_right = False
+
+func reset_board(new_cols, new_rows, new_mines) {
+  cols = new_cols
+  rows = new_rows
+  mine_count = new_mines
+  total = cols * rows
+  mines = bools(total, False)
+  revealed = bools(total, False)
+  flagged = bools(total, False)
+  adjacent = zeros(total)
+  status = "ready"
+  flags_left = mine_count
+  started_at = 0.0
+  elapsed = 0
+  mines_placed = False
+}
+
+func neighbor_indices(i) {
+  var c = col_of(i)
+  var r = row_of(i)
+  var out = []
+  for dc in range(-1, 2) {
+    for dr in range(-1, 2) {
+      if dc == 0 and dr == 0 {
+        # skip self
+      } else {
+        var nc = c + dc
+        var nr = r + dr
+        if on_board(nc, nr) {
+          out = out.append(cell_index(nc, nr))
+        }
+      }
+    }
+  }
+  return out
+}
+
+func recompute_adjacent() {
+  adjacent = zeros(total)
+  for i in range(total) {
+    if mines[i] {
+      var neigh = neighbor_indices(i)
+      for j in range(len(neigh)) {
+        var n = neigh[j]
+        adjacent = set_at(adjacent, n, adjacent[n] + 1)
+      }
+    }
+  }
+}
+
+func place_mines(safe_i) {
+  var candidates = []
+  var safe_neighbors = neighbor_indices(safe_i)
+  for i in range(total) {
+    var blocked = False
+    if i == safe_i {
+      blocked = True
+    } else {
+      if safe_neighbors.contains(i) {
+        blocked = True
+      }
+    }
+    if not blocked {
+      candidates = candidates.append(i)
+    }
+  }
+
+  var need = mine_count
+  if need > len(candidates) {
+    need = len(candidates)
+  }
+
+  var picked = random.sample(candidates, need)
+  mines = bools(total, False)
+  for i in range(len(picked)) {
+    mines = set_at(mines, picked[i], True)
+  }
+  recompute_adjacent()
+  mines_placed = True
+}
+
+func count_revealed() {
+  var n = 0
+  for i in range(total) {
+    if revealed[i] {
+      n = n + 1
+    }
+  }
+  return n
+}
+
+func check_win() {
+  var safe = total - mine_count
+  if count_revealed() >= safe {
+    status = "won"
+    # Auto-flag remaining mines for the victory view.
+    for i in range(total) {
+      if mines[i] and not flagged[i] {
+        flagged = set_at(flagged, i, True)
+        flags_left = flags_left - 1
+      }
+    }
+  }
+}
+
+func reveal_cell(i) {
+  if status == "lost" { return }
+  if status == "won" { return }
+  if flagged[i] { return }
+  if revealed[i] { return }
+
+  if not mines_placed {
+    place_mines(i)
+    status = "playing"
+    started_at = time.now()
+  }
+
+  if mines[i] {
+    revealed = set_at(revealed, i, True)
+    status = "lost"
+    # Reveal every mine.
+    for j in range(total) {
+      if mines[j] {
+        revealed = set_at(revealed, j, True)
+      }
+    }
+    return
+  }
+
+  # Flood-fill zeros with an explicit stack.
+  var stack = [i]
+  while len(stack) > 0 {
+    var cur = stack[len(stack) - 1]
+    stack = stack.remove_at(len(stack) - 1)
+
+    if flagged[cur] {
+      # skip
+    } else {
+      if revealed[cur] {
+        # already open
+      } else {
+        if mines[cur] {
+          # never open mines via flood
+        } else {
+          revealed = set_at(revealed, cur, True)
+          if adjacent[cur] == 0 {
+            var neigh = neighbor_indices(cur)
+            for k in range(len(neigh)) {
+              var n = neigh[k]
+              if not revealed[n] {
+                if not flagged[n] {
+                  stack = stack.append(n)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  check_win()
+}
+
+func toggle_flag(i) {
+  if status == "lost" { return }
+  if status == "won" { return }
+  if revealed[i] { return }
+
+  if flagged[i] {
+    flagged = set_at(flagged, i, False)
+    flags_left = flags_left + 1
+  } else {
+    if flags_left <= 0 { return }
+    flagged = set_at(flagged, i, True)
+    flags_left = flags_left - 1
+  }
+}
+
+func number_color(n) {
+  if n == 1 { return 0x2563eb }
+  if n == 2 { return 0x16a34a }
+  if n == 3 { return 0xdc2626 }
+  if n == 4 { return 0x1e3a8a }
+  if n == 5 { return 0x7f1d1d }
+  if n == 6 { return 0x0e7490 }
+  if n == 7 { return 0x111111 }
+  if n == 8 { return 0x6b7280 }
+  return 0xffffff
+}
+
+func pad2(n) {
+  if n < 10 {
+    return "0" + str(n)
+  }
+  return str(n)
+}
+
+func format_time(secs) {
+  if secs < 0 { secs = 0 }
+  if secs > 999 { secs = 999 }
+  var m = secs / 60
+  var s = secs - m * 60
+  return pad2(m) + ":" + pad2(s)
+}
+
+# ─── GUI ──────────────────────────────────────────────────────────────────────
+
+var win = gui.window({
+  title: "Vanta Minesweeper",
+  width: 720,
+  height: 520
+})
+
+var origin_x = 28
+var origin_y = 56
+var cell = 40
+
+var bg = 0x1b1f2a
+var panel = 0x252b3a
+var hidden = 0x3b455c
+var hidden_hi = 0x4a556e
+var open_bg = 0xd6d9e2
+var grid_line = 0x1b1f2a
+var accent = 0xf59e0b
+var danger = 0xef4444
+var ok = 0x22c55e
+var muted = 0x9aa3b5
+var ink = 0xffffff
+
+reset_board(9, 9, 10)
+
+while gui.is_open(win) {
+  gui.frame(win)
+  gui.clear(win, bg)
+
+  if status == "playing" and mines_placed {
+    elapsed = int(time.now() - started_at)
+  }
+
+  var mouse = gui.mouse(win)
+  var right_clicked = False
+  if mouse.right and not prev_right {
+    right_clicked = True
+  }
+  prev_right = mouse.right
+
+  var board_w = cols * cell
+  var board_h = rows * cell
+  var mx = mouse.x - origin_x
+  var my = mouse.y - origin_y
+  var over_board = mx >= 0 and my >= 0 and mx < board_w and my < board_h
+
+  if over_board and (status == "ready" or status == "playing") {
+    var c = mx / cell
+    var r = my / cell
+    var i = cell_index(c, r)
+
+    if mouse.clicked {
+      reveal_cell(i)
+    }
+    if right_clicked {
+      toggle_flag(i)
+    }
+  }
+
+  # Header bar
+  gui.fill_rect(win, 0, 0, 720, 44, panel)
+  gui.text(win, 28, 14, "MINESWEEPER", ink, 2)
+  gui.text(win, 280, 16, "Flags " + str(flags_left), accent, 1)
+  gui.text(win, 400, 16, "Time " + format_time(elapsed), muted, 1)
+
+  if status == "won" {
+    gui.text(win, 540, 16, "YOU WIN", ok, 1)
+  }
+  if status == "lost" {
+    gui.text(win, 540, 16, "BOOM", danger, 1)
+  }
+  if status == "ready" {
+    gui.text(win, 540, 16, "Ready", muted, 1)
+  }
+  if status == "playing" {
+    gui.text(win, 540, 16, "Playing", muted, 1)
+  }
+
+  # Board
+  gui.fill_rect(win, origin_x - 4, origin_y - 4, board_w + 8, board_h + 8, panel)
+
+  for r in range(rows) {
+    for c in range(cols) {
+      var i = cell_index(c, r)
+      var x = origin_x + c * cell
+      var y = origin_y + r * cell
+
+      if revealed[i] {
+        gui.fill_rect(win, x, y, cell - 1, cell - 1, open_bg)
+        if mines[i] {
+          var mine_r = cell / 4
+          if mine_r < 4 { mine_r = 4 }
+          gui.fill_circle(win, x + cell / 2, y + cell / 2, mine_r, 0x111111)
+          gui.fill_circle(win, x + cell / 2 - mine_r / 3, y + cell / 2 - mine_r / 3, mine_r / 3, 0xffffff)
+        } else {
+          var n = adjacent[i]
+          if n > 0 {
+            var scale = 2
+            if cell < 30 { scale = 1 }
+            var tx = x + cell / 2 - 4 * scale
+            var ty = y + cell / 2 - 4 * scale
+            gui.text(win, tx, ty, str(n), number_color(n), scale)
+          }
+        }
+      } else {
+        var tile = hidden
+        if over_board and mx / cell == c and my / cell == r {
+          tile = hidden_hi
+        }
+        gui.fill_rect(win, x, y, cell - 1, cell - 1, tile)
+        # Bevel
+        gui.line(win, x, y, x + cell - 2, y, 0x6b7690)
+        gui.line(win, x, y, x, y + cell - 2, 0x6b7690)
+
+        if flagged[i] {
+          var fx = x + cell / 4
+          var fy = y + cell / 5
+          var fw = cell / 3
+          var fh = cell / 5
+          gui.fill_rect(win, x + cell / 2, fy, 2, cell / 2, 0x111111)
+          gui.fill_rect(win, fx, fy, fw, fh, danger)
+          gui.fill_rect(win, fx, y + (cell * 3) / 4, cell / 2, 2, 0x111111)
+        }
+      }
+    }
+  }
+
+  gui.stroke_rect(win, origin_x - 1, origin_y - 1, board_w + 2, board_h + 2, 0xffffff)
+
+  # Side panel
+  var info_x = origin_x + board_w + 28
+  gui.text(win, info_x, 70, "Controls", ink, 2)
+  gui.text(win, info_x, 110, "Left: reveal", muted, 1)
+  gui.text(win, info_x, 132, "Right: flag", muted, 1)
+  gui.text(win, info_x, 154, "Esc: quit", muted, 1)
+
+  gui.text(win, info_x, 200, "Difficulty", ink, 1)
+
+  if gui.button(win, "Easy 9x9", info_x, 230, 160, 34) {
+    reset_board(9, 9, 10)
+    cell = 40
+  }
+  if gui.button(win, "Medium 12x12", info_x, 274, 160, 34) {
+    reset_board(12, 12, 25)
+    cell = 32
+  }
+  if gui.button(win, "Hard 16x16", info_x, 318, 160, 34) {
+    reset_board(16, 16, 40)
+    cell = 24
+  }
+  if gui.button(win, "New game", info_x, 380, 160, 34) {
+    reset_board(cols, rows, mine_count)
+  }
+
+  gui.text(win, info_x, 440, "Pure VantaScript", 0x667085, 1)
+
+  if gui.key_down(win, "escape") {
+    gui.close(win)
+  } else {
+    gui.present(win)
+  }
+}
+
+print("thanks for sweeping")

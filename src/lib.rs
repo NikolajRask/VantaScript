@@ -6,6 +6,7 @@ pub mod parser;
 pub mod stdlib_array;
 pub mod stdlib_chess;
 pub mod stdlib_fetch;
+pub mod stdlib_graph;
 pub mod stdlib_gui;
 pub mod stdlib_json;
 pub mod stdlib_math;
