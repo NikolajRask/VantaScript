@@ -1,0 +1,38 @@
+{
+  "fonts": [],
+  "iconDefinitions": {
+    "_vanta": {
+      "iconPath": "../icons/vanta.svg"
+    },
+    "_vanta_light": {
+      "iconPath": "../icons/vanta-light.svg"
+    },
+    "_file": {
+      "iconPath": "../icons/file.svg"
+    },
+    "_folder": {
+      "iconPath": "../icons/folder.svg"
+    },
+    "_folder_open": {
+      "iconPath": "../icons/folder-open.svg"
+    }
+  },
+  "file": "_file",
+  "folder": "_folder",
+  "folderExpanded": "_folder_open",
+  "fileExtensions": {
+    "vnt": "_vanta"
+  },
+  "languageIds": {
+    "vantascript": "_vanta"
+  },
+  "light": {
+    "fileExtensions": {
+      "vnt": "_vanta_light"
+    },
+    "languageIds": {
+      "vantascript": "_vanta_light"
+    }
+  },
+  "hidesExplorerArrows": false
+}

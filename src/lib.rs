@@ -1,0 +1,65 @@
+pub mod ast;
+pub mod error;
+pub mod interpreter;
+pub mod lexer;
+pub mod parser;
+pub mod stdlib_array;
+pub mod stdlib_chess;
+pub mod stdlib_fetch;
+pub mod stdlib_gui;
+pub mod stdlib_json;
+pub mod stdlib_math;
+pub mod stdlib_random;
+pub mod stdlib_string;
+pub mod stdlib_test;
+pub mod stdlib_time;
+pub mod token;
+
+use error::{Result, VantaError};
+use interpreter::Interpreter;
+use lexer::Lexer;
+use parser::Parser;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+/// Lex, parse, and interpret a VantaScript source string, writing to stdout.
+pub fn run(source: &str) -> Result<()> {
+    run_with_path(source, PathBuf::from("<memory>"))
+}
+
+/// Lex, parse, and interpret a `.vnt` file from disk.
+pub fn run_file(path: &Path) -> Result<()> {
+    let source = fs::read_to_string(path).map_err(|e| {
+        VantaError::new(format!("could not read `{}`: {e}", path.display()), 1, 1)
+    })?;
+    let path = path
+        .canonicalize()
+        .unwrap_or_else(|_| path.to_path_buf());
+    run_with_path(&source, path)
+}
+
+/// Lex, parse, and interpret source into the given writer (useful for tests).
+pub fn run_with_writer<W: Write>(source: &str, writer: W) -> Result<()> {
+    run_with_writer_and_path(source, PathBuf::from("<memory>"), writer)
+}
+
+/// Lex, parse, and interpret source with an explicit file path for import resolution.
+pub fn run_with_path(source: &str, path: PathBuf) -> Result<()> {
+    let tokens = Lexer::new(source).tokenize()?;
+    let program = Parser::new(tokens).parse()?;
+    let mut interpreter = Interpreter::with_writer_and_path(std::io::stdout(), path);
+    interpreter.interpret(&program)
+}
+
+/// Like `run_with_path`, but writes output to `writer`.
+pub fn run_with_writer_and_path<W: Write>(
+    source: &str,
+    path: PathBuf,
+    writer: W,
+) -> Result<()> {
+    let tokens = Lexer::new(source).tokenize()?;
+    let program = Parser::new(tokens).parse()?;
+    let mut interpreter = Interpreter::with_writer_and_path(writer, path);
+    interpreter.interpret(&program)
+}

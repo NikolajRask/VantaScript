@@ -1,0 +1,40 @@
+# Native stdlib module `fetch` (implemented by the runtime).
+# Import:
+#   import fetch from "fetch"
+#   import * from "fetch" as fetch
+#
+# Verb helpers (optional options object as 2nd arg):
+# fetch.get(url: string) -> object
+# fetch.get(url: string, options: object) -> object
+# fetch.post(url: string) -> object
+# fetch.post(url: string, options: object) -> object
+# fetch.put(url: string) -> object
+# fetch.put(url: string, options: object) -> object
+# fetch.patch(url: string) -> object
+# fetch.patch(url: string, options: object) -> object
+# fetch.delete(url: string) -> object
+# fetch.delete(url: string, options: object) -> object
+#
+# Generic request (options.method defaults to "GET"):
+# fetch.request(url: string) -> object
+# fetch.request(url: string, options: object) -> object
+#
+# Options fields:
+#   method: string          # request() only; ignored by verb helpers
+#   headers: object         # string -> string (use json.parse for hyphenated names)
+#   body: string
+#   timeout: int | float    # seconds (default 30)
+#
+# Response object:
+#   status: int
+#   ok: bool                # true when status is 200–299
+#   url: string             # final URL after redirects
+#   headers: object         # string -> string
+#   body: string            # UTF-8 text (lossy for invalid bytes)
+#
+# Network / TLS / timeout failures abort the script.
+# HTTP 4xx/5xx still return a response with ok: false.
+#
+# JSON APIs — compose with the json module:
+#   import json from "json"
+#   var data = json.parse(res.body)

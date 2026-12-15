@@ -1,0 +1,28 @@
+interface free Test {
+  x: string
+  y: int[]
+  t: any
+}
+
+var x: Test = {
+  x: "test",
+  y: [1, 2, 3],
+  t: 10
+}
+
+x.h = 10
+print(x.x)
+print(x.h)
+print(type(x))
+
+interface Point {
+  x: int
+  y: int
+}
+
+var p: Point = {
+  x: 1,
+  y: 2
+}
+p.x += 5
+print(p.x)

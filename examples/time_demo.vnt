@@ -1,0 +1,11 @@
+import time from "time"
+
+print("now =", time.now())
+print("local =", time.format())
+print("year =", time.year())
+print("sleep 0.05s…")
+time.sleep(0.05)
+print("monotonic =", time.monotonic())
+
+var parts = time.local()
+print("hour =", parts.hour, "minute =", parts.minute)

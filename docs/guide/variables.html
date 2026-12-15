@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Variables — VantaScript</title>
+  <meta name="description" content="Declare var and const bindings, assign values, and understand scoping." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/main.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="../index.html"><span class="brand-mark">V</span> VantaScript</a>
+    <nav class="header-nav" aria-label="Primary">
+      <a href="../getting-started.html">Get started</a>
+      <a href="../guide/index.html">Language</a>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="docs-sidebar">Menu</button>
+  </header>
+  <div class="docs-shell">
+    <aside class="sidebar" id="docs-sidebar" aria-label="Documentation">
+      <div class="sidebar-label">Start</div>
+      <a href="../getting-started.html">Getting started</a>
+      <a href="../cli.html">CLI</a>
+      <div class="sidebar-label">Language guide</div>
+      <a href="../guide/index.html">Overview</a>
+      <a href="../guide/variables.html" aria-current="page">Variables</a>
+      <a href="../guide/types-and-values.html">Types & values</a>
+      <a href="../guide/objects.html">Objects & interfaces</a>
+      <a href="../guide/operators.html">Operators</a>
+      <a href="../guide/control-flow.html">Control flow</a>
+      <a href="../guide/functions.html">Functions</a>
+      <a href="../guide/modules.html">Modules</a>
+      <div class="sidebar-label">Reference</div>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </aside>
+    <main class="doc-main">
+      <article class="doc-article">
+
+        <h1>Variables</h1>
+        <p class="lead">Bindings use <code>var</code> (mutable) or <code>const</code> (immutable). Types are optional and checked at runtime when present.</p>
+
+        <h2>Declaration</h2>
+        <pre class="vnt"><code>var msg: string = "hello"
+print(msg)
+
+# type annotation is optional
+var name = "Vanta"
+
+# const cannot be reassigned
+const title: string = "Test"</code></pre>
+
+        <h2>Assignment</h2>
+        <p>Mutable variables support <code>=</code> and compound forms:</p>
+        <pre class="vnt"><code>var x: int = 10
+x = 20
+x += 1
+x -= 1
+x *= 2
+x /= 2</code></pre>
+        <p>There is no <code>%=</code> or <code>**=</code> yet.</p>
+
+        <h2>Scoping</h2>
+        <p>VantaScript has <strong>globals</strong> and <strong>function locals</strong> only — not block scope. Bindings inside <code>if</code> / <code>for</code> / <code>while</code> live in the current function (or global) scope.</p>
+        <div class="note">Loop binders use the same declare rules: they can overwrite a <code>var</code>, but redeclaring a <code>const</code> is an error.</div>
+
+      </article>
+  <nav class="doc-pager" aria-label="Page">
+    <a class="prev" href="../guide/index.html">
+      <span class="label">Previous</span>
+      <span class="title">Overview</span>
+    </a>
+    <a class="next" href="../guide/types-and-values.html">
+      <span class="label">Next</span>
+      <span class="title">Types & values</span>
+    </a>
+  </nav>
+    </main>
+  </div>
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+import json from "json"
+
+read "sample.json" as text
+var data = json.parse(text)
+
+print(data.name)
+print(data.version)
+print(json.keys(data))
+print(json.get(data, "missing", "fallback"))
+print(json.stringify(data, 2))

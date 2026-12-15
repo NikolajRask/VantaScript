@@ -1,0 +1,222 @@
+import gui from "gui"
+import chess from "chess"
+
+func piece_letter(code: string) -> string {
+  if code == "wp" { return "P" }
+  if code == "wn" { return "N" }
+  if code == "wb" { return "B" }
+  if code == "wr" { return "R" }
+  if code == "wq" { return "Q" }
+  if code == "wk" { return "K" }
+  if code == "bp" { return "P" }
+  if code == "bn" { return "N" }
+  if code == "bb" { return "B" }
+  if code == "br" { return "R" }
+  if code == "bq" { return "Q" }
+  if code == "bk" { return "K" }
+  return ""
+}
+
+func is_white_piece(code: string) -> bool {
+  return code.starts_with("w")
+}
+
+func is_move_target(targets: any, sq: int) -> bool {
+  for m in targets {
+    if m.to_sq == sq {
+      return True
+    }
+  }
+  return False
+}
+
+var win = gui.window({
+  title: "Vanta Chess",
+  width: 720,
+  height: 560
+})
+
+var game = chess.new()
+var selected = -1
+var targets = []
+
+var origin_x = 40
+var origin_y = 40
+var cell = 56
+var light = 0xeee8d5
+var dark = 0x6b8f71
+var sel_color = 0xf4a261
+var move_color = 0x2a9d8f
+var panel_bg = 0x1a1a2e
+
+while gui.is_open(win) {
+  gui.frame(win)
+  gui.clear(win, panel_bg)
+
+  var status = chess.status(game)
+  var turn = chess.turn(game)
+  var board = chess.board(game)
+  var mouse = gui.mouse(win)
+
+  if mouse.clicked {
+    var mx = mouse.x - origin_x
+    var my = mouse.y - origin_y
+    if mx >= 0 {
+      if my >= 0 {
+        if mx < cell * 8 {
+          if my < cell * 8 {
+            var file = mx / cell
+            var visu = my / cell
+            var rank = 7 - visu
+            var sq = chess.square(file, rank)
+
+            if status == "playing" {
+              if selected < 0 {
+                var code = board[sq]
+                if code != "" {
+                  var mine = False
+                  if turn == "white" {
+                    if is_white_piece(code) {
+                      mine = True
+                    }
+                  } else {
+                    if is_white_piece(code) == False {
+                      mine = True
+                    }
+                  }
+                  if mine {
+                    selected = sq
+                    targets = chess.moves_from(game, sq)
+                  }
+                }
+              } else {
+                if is_move_target(targets, sq) {
+                  var result = chess.move(game, selected, sq)
+                  if result.ok {
+                    selected = -1
+                    targets = []
+                  }
+                } else {
+                  var code2 = board[sq]
+                  var mine2 = False
+                  if code2 != "" {
+                    if turn == "white" {
+                      if is_white_piece(code2) {
+                        mine2 = True
+                      }
+                    } else {
+                      if is_white_piece(code2) == False {
+                        mine2 = True
+                      }
+                    }
+                  }
+                  if mine2 {
+                    selected = sq
+                    targets = chess.moves_from(game, sq)
+                  } else {
+                    selected = -1
+                    targets = []
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  for file in range(8) {
+    for visu in range(8) {
+      var rank = 7 - visu
+      var sq = chess.square(file, rank)
+      var x = origin_x + file * cell
+      var y = origin_y + visu * cell
+      var color = light
+      if (file + rank) % 2 == 1 {
+        color = dark
+      }
+      if selected == sq {
+        color = sel_color
+      } else {
+        if is_move_target(targets, sq) {
+          color = move_color
+        }
+      }
+      gui.fill_rect(win, x, y, cell, cell, color)
+
+      var code = board[sq]
+      if code != "" {
+        var letter = piece_letter(code)
+        var ink = 0x111111
+        if is_white_piece(code) {
+          ink = 0xffffff
+        }
+        # soft disc behind the letter
+        gui.fill_circle(win, x + cell / 2, y + cell / 2, 18, 0x000000)
+        if is_white_piece(code) {
+          gui.fill_circle(win, x + cell / 2, y + cell / 2, 16, 0xd9d9d9)
+        } else {
+          gui.fill_circle(win, x + cell / 2, y + cell / 2, 16, 0x2b2b2b)
+        }
+        gui.text(win, x + 16, y + 16, letter, ink, 3)
+      }
+    }
+  }
+
+  # File / rank labels
+  for file in range(8) {
+    var ch = "abcdefgh".list()[file]
+    gui.text(win, origin_x + file * cell + 22, origin_y + 8 * cell + 8, ch, 0xc9c9c9, 1)
+  }
+  for visu in range(8) {
+    var rank = 7 - visu
+    gui.text(win, origin_x - 18, origin_y + visu * cell + 20, str(rank + 1), 0xc9c9c9, 1)
+  }
+
+  gui.stroke_rect(win, origin_x - 1, origin_y - 1, cell * 8 + 2, cell * 8 + 2, 0xffffff)
+
+  var info_x = origin_x + cell * 8 + 24
+  gui.text(win, info_x, 48, "Vanta Chess", 0xffffff, 2)
+  gui.text(win, info_x, 90, "Turn: " + turn, 0xc9c9c9, 1)
+
+  var status_line = "Status: " + status
+  if chess.in_check(game) {
+    if status == "playing" {
+      status_line = "Status: check"
+    }
+  }
+  gui.text(win, info_x, 114, status_line, 0xf4a261, 1)
+
+  if status == "checkmate" {
+    if turn == "white" {
+      gui.text(win, info_x, 150, "Black wins!", 0xe94560, 2)
+    } else {
+      gui.text(win, info_x, 150, "White wins!", 0xe94560, 2)
+    }
+  }
+  if status == "stalemate" {
+    gui.text(win, info_x, 150, "Stalemate", 0xe94560, 2)
+  }
+  if status == "draw" {
+    gui.text(win, info_x, 150, "Draw", 0xe94560, 2)
+  }
+
+  gui.text(win, info_x, 220, "Click a piece, then", 0x888888, 1)
+  gui.text(win, info_x, 240, "a highlighted square.", 0x888888, 1)
+  gui.text(win, info_x, 270, "Pawns promote to Q.", 0x888888, 1)
+
+  if gui.button(win, "New game", info_x, 320, 140, 36) {
+    chess.reset(game)
+    selected = -1
+    targets = []
+  }
+
+  if gui.key_down(win, "escape") {
+    gui.close(win)
+  } else {
+    gui.present(win)
+  }
+}
+
+print("thanks for playing")

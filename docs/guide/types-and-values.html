@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Types & values — VantaScript</title>
+  <meta name="description" content="Runtime values, type annotations, string and array methods, arrays, tuples, objects, and indexing." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/main.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="../index.html"><span class="brand-mark">V</span> VantaScript</a>
+    <nav class="header-nav" aria-label="Primary">
+      <a href="../getting-started.html">Get started</a>
+      <a href="../guide/index.html">Language</a>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="docs-sidebar">Menu</button>
+  </header>
+  <div class="docs-shell">
+    <aside class="sidebar" id="docs-sidebar" aria-label="Documentation">
+      <div class="sidebar-label">Start</div>
+      <a href="../getting-started.html">Getting started</a>
+      <a href="../cli.html">CLI</a>
+      <div class="sidebar-label">Language guide</div>
+      <a href="../guide/index.html">Overview</a>
+      <a href="../guide/variables.html">Variables</a>
+      <a href="../guide/types-and-values.html" aria-current="page">Types & values</a>
+      <a href="../guide/objects.html">Objects & interfaces</a>
+      <a href="../guide/operators.html">Operators</a>
+      <a href="../guide/control-flow.html">Control flow</a>
+      <a href="../guide/functions.html">Functions</a>
+      <a href="../guide/modules.html">Modules</a>
+      <div class="sidebar-label">Reference</div>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </aside>
+    <main class="doc-main">
+      <article class="doc-article">
+
+        <h1>Types &amp; values</h1>
+        <p class="lead">Values are strings, ints, floats, bools, null, arrays, tuples, objects, or modules. Annotations are optional and checked when you provide them.</p>
+
+        <h2>Named types</h2>
+        <table>
+          <thead><tr><th>Annotation</th><th>Runtime</th></tr></thead>
+          <tbody>
+            <tr><td><code>string</code></td><td>String</td></tr>
+            <tr><td><code>int</code></td><td>64-bit integer</td></tr>
+            <tr><td><code>float</code></td><td>64-bit floating point</td></tr>
+            <tr><td><code>number</code></td><td>Int or float</td></tr>
+            <tr><td><code>bool</code></td><td><code>True</code> or <code>False</code></td></tr>
+            <tr><td><code>null</code></td><td><code>null</code></td></tr>
+            <tr><td><code>any</code></td><td>Accepts any value</td></tr>
+            <tr><td>interface name</td><td>Object matching that interface</td></tr>
+          </tbody>
+        </table>
+        <p>Builtin names and declared interfaces are checked strictly. Unknown type names are errors. See <a href="objects.html">Objects &amp; interfaces</a>.</p>
+
+        <h2>Literals</h2>
+        <pre class="vnt"><code>var s = "line\n"
+var n = 42
+var f = 3.14
+var sci = 1.5e-2
+var ok = True
+var missing = null
+var o = { a: 1, b: "hi" }</code></pre>
+        <p>String escapes: <code>\n</code> <code>\t</code> <code>\r</code> <code>\"</code> <code>\\</code>. Floats need a digit after <code>.</code> (so <code>1.field</code> stays member access). No multiline string literals yet.</p>
+
+        <h2>String methods</h2>
+        <p>Intrinsic methods on string values. They return a new value; the receiver is never mutated. Character indexing and <code>len</code> use Unicode scalars.</p>
+        <table>
+          <thead><tr><th>Method</th><th>Signature</th><th>Behavior</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><code>split</code></td>
+              <td><code>s.split(sep) -&gt; string[]</code></td>
+              <td>Split on <code>sep</code>. An empty separator is a runtime error.</td>
+            </tr>
+            <tr>
+              <td><code>replace</code></td>
+              <td><code>s.replace(from, to) -&gt; string</code></td>
+              <td>Replace all occurrences of <code>from</code> with <code>to</code>.</td>
+            </tr>
+            <tr>
+              <td><code>upper</code> / <code>lower</code></td>
+              <td><code>s.upper()</code> / <code>s.lower()</code></td>
+              <td>Case fold.</td>
+            </tr>
+            <tr>
+              <td><code>trim</code></td>
+              <td><code>s.trim() -&gt; string</code></td>
+              <td>Trim whitespace from both ends.</td>
+            </tr>
+            <tr>
+              <td><code>contains</code></td>
+              <td><code>s.contains(sub) -&gt; bool</code></td>
+              <td>Substring check.</td>
+            </tr>
+            <tr>
+              <td><code>starts_with</code> / <code>ends_with</code></td>
+              <td><code>s.starts_with(p)</code> / <code>s.ends_with(p)</code></td>
+              <td>Prefix / suffix check.</td>
+            </tr>
+            <tr>
+              <td><code>list</code></td>
+              <td><code>s.list() -&gt; string[]</code></td>
+              <td>Split into one-character strings (Unicode scalars).</td>
+            </tr>
+          </tbody>
+        </table>
+        <pre class="vnt"><code>var parts = "a,b,c".split(",")
+print(parts[0])                 # a
+print("hi there".replace("hi", "hello"))
+print("  x  ".trim().upper())   # X
+print("hello".contains("ell"))  # True
+print("hi".list())              # [h, i]</code></pre>
+
+        <h2>Arrays</h2>
+        <pre class="vnt"><code>var list: int[] = [1, 2, 3]
+print(list[0])
+print(len(list))</code></pre>
+        <p>Trailing commas are allowed. Nested array types like <code>int[][]</code> are expressible in annotations.</p>
+
+        <h2>Array methods</h2>
+        <p>Intrinsic methods on array values. They return a new value; the receiver is never mutated (reassign to keep the result: <code>xs = xs.append(4)</code>). Membership uses the same equality as <code>==</code>.</p>
+        <table>
+          <thead><tr><th>Method</th><th>Signature</th><th>Behavior</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><code>contains</code></td>
+              <td><code>a.contains(x) -&gt; bool</code></td>
+              <td>Membership check.</td>
+            </tr>
+            <tr>
+              <td><code>index</code> / <code>count</code></td>
+              <td><code>a.index(x) -&gt; int</code> / <code>a.count(x) -&gt; int</code></td>
+              <td>First index (error if missing) / occurrence count.</td>
+            </tr>
+            <tr>
+              <td><code>first</code> / <code>last</code></td>
+              <td><code>a.first()</code> / <code>a.last()</code></td>
+              <td>Ends of the array; error if empty.</td>
+            </tr>
+            <tr>
+              <td><code>is_empty</code></td>
+              <td><code>a.is_empty() -&gt; bool</code></td>
+              <td><code>True</code> when length is 0.</td>
+            </tr>
+            <tr>
+              <td><code>append</code> / <code>prepend</code></td>
+              <td><code>a.append(x)</code> / <code>a.prepend(x)</code></td>
+              <td>Copy with item added at end / front.</td>
+            </tr>
+            <tr>
+              <td><code>concat</code></td>
+              <td><code>a.concat(other) -&gt; array</code></td>
+              <td>Concatenate; <code>other</code> must be an array.</td>
+            </tr>
+            <tr>
+              <td><code>slice</code></td>
+              <td><code>a.slice(start)</code> / <code>a.slice(start, end)</code></td>
+              <td>Half-open <code>[start, end)</code>; non-negative ints; end clamped to length.</td>
+            </tr>
+            <tr>
+              <td><code>insert</code></td>
+              <td><code>a.insert(i, x) -&gt; array</code></td>
+              <td>Insert at index <code>i</code> (<code>0..=len</code>).</td>
+            </tr>
+            <tr>
+              <td><code>remove</code> / <code>remove_at</code></td>
+              <td><code>a.remove(x)</code> / <code>a.remove_at(i)</code></td>
+              <td>Drop first match (error if missing) / drop by index.</td>
+            </tr>
+            <tr>
+              <td><code>reverse</code> / <code>sort</code></td>
+              <td><code>a.reverse()</code> / <code>a.sort()</code></td>
+              <td>Reversed / ascending copy. <code>sort</code> allows int, float, string, or mixed int/float.</td>
+            </tr>
+            <tr>
+              <td><code>join</code></td>
+              <td><code>a.join(sep) -&gt; string</code></td>
+              <td>Join element display strings with <code>sep</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+        <pre class="vnt"><code>var xs = [1, 2, 3]
+print(xs.contains(2))   # True
+xs = xs.append(4)
+print(xs.join(","))     # 1,2,3,4
+print([3, 1, 2].sort()) # [1, 2, 3]</code></pre>
+
+        <h2>Tuples</h2>
+        <pre class="vnt"><code>var t = (10, 20, 30)
+# or: var t: (int, int, int) = (10, 20, 30)
+
+var one = (7,)   # one-element tuple needs a trailing comma
+var group = (7)  # grouping, not a tuple</code></pre>
+
+        <h2>Indexing</h2>
+        <p>Arrays, tuples, and strings support <code>[index]</code> with an int index. String indexing returns a one-character string. Out-of-range indexes are runtime errors. Object fields use <code>.</code>, not <code>[]</code>.</p>
+
+        <h2>Inspecting types</h2>
+        <pre class="vnt"><code>print(type(1))        # "int"
+print(type("hi"))     # "string"
+print(type([1, 2]))   # "int[]" or "any[]"
+print(type(null))     # "null"
+print(type({ a: 1 })) # "{a}" when untyped</code></pre>
+
+      </article>
+  <nav class="doc-pager" aria-label="Page">
+    <a class="prev" href="../guide/variables.html">
+      <span class="label">Previous</span>
+      <span class="title">Variables</span>
+    </a>
+    <a class="next" href="../guide/objects.html">
+      <span class="label">Next</span>
+      <span class="title">Objects & interfaces</span>
+    </a>
+  </nav>
+    </main>
+  </div>
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>

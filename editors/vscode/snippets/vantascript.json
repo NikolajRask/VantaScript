@@ -1,0 +1,37 @@
+{
+  "print": {
+    "prefix": "print",
+    "body": "print(${1})",
+    "description": "Builtin: print values"
+  },
+  "range": {
+    "prefix": "range",
+    "body": "range(${1:n})",
+    "description": "Builtin: range(n) or range(start, end)"
+  },
+  "len": {
+    "prefix": "len",
+    "body": "len(${1:value})",
+    "description": "Builtin: length of array, tuple, or string"
+  },
+  "str": {
+    "prefix": "str",
+    "body": "str(${1:value})",
+    "description": "Builtin: convert value to string"
+  },
+  "int": {
+    "prefix": "int",
+    "body": "int(${1:value})",
+    "description": "Builtin: convert value to int"
+  },
+  "type": {
+    "prefix": "type",
+    "body": "type(${1:value})",
+    "description": "Builtin: type name of a value"
+  },
+  "builtin decl": {
+    "prefix": "builtin",
+    "body": "builtin ${1:name}(${2:args})${3: -> ${4:type}}",
+    "description": "Declare a builtin signature (catalog / docs)"
+  }
+}

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Getting started — VantaScript</title>
+  <meta name="description" content="Install and run your first VantaScript program." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/main.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="index.html"><span class="brand-mark">V</span> VantaScript</a>
+    <nav class="header-nav" aria-label="Primary">
+      <a href="getting-started.html">Get started</a>
+      <a href="guide/index.html">Language</a>
+      <a href="builtins.html">Builtins</a>
+      <a href="examples.html">Examples</a>
+    </nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="docs-sidebar">Menu</button>
+  </header>
+  <div class="docs-shell">
+    <aside class="sidebar" id="docs-sidebar" aria-label="Documentation">
+      <div class="sidebar-label">Start</div>
+      <a href="getting-started.html" aria-current="page">Getting started</a>
+      <a href="cli.html">CLI</a>
+      <div class="sidebar-label">Language guide</div>
+      <a href="guide/index.html">Overview</a>
+      <a href="guide/variables.html">Variables</a>
+      <a href="guide/types-and-values.html">Types & values</a>
+      <a href="guide/objects.html">Objects & interfaces</a>
+      <a href="guide/operators.html">Operators</a>
+      <a href="guide/control-flow.html">Control flow</a>
+      <a href="guide/functions.html">Functions</a>
+      <a href="guide/modules.html">Modules</a>
+      <div class="sidebar-label">Reference</div>
+      <a href="builtins.html">Builtins</a>
+      <a href="examples.html">Examples</a>
+    </aside>
+    <main class="doc-main">
+      <article class="doc-article">
+
+        <h1>Getting started</h1>
+        <p class="lead">Build the interpreter, write a <code>.vnt</code> file, and run it from the repo root.</p>
+
+        <h2>Requirements</h2>
+        <p>You need <a href="https://rustup.rs/">Rust</a> (edition 2021). Clone the VantaScript repository, then work from the project root.</p>
+
+        <h2>Run a program</h2>
+        <p>The easiest wrapper is <code>./vnt</code>:</p>
+        <pre class="shell"><code>./vnt examples/hello.vnt</code></pre>
+        <p>Or use the Cargo alias:</p>
+        <pre class="shell"><code>cargo vnt examples/hello.vnt</code></pre>
+        <p>Expected output:</p>
+        <pre class="shell"><code>Hello, World!</code></pre>
+
+        <h2>Release binary</h2>
+        <p>After a release build (or <code>cargo install --path .</code>), run <code>vantac</code> directly:</p>
+        <pre class="shell"><code>cargo build --release
+./target/release/vantac examples/hello.vnt</code></pre>
+
+        <h2>Your first program</h2>
+        <p>Create a file ending in <code>.vnt</code>:</p>
+        <pre class="vnt"><code>var msg: string = "Hello, World!"
+print(msg)</code></pre>
+        <p>Type annotations are optional. This is equally valid:</p>
+        <pre class="vnt"><code>var msg = "Hello, World!"
+print(msg)</code></pre>
+
+        <h2>Editor support</h2>
+        <p>Syntax highlighting for VS Code / Cursor lives in <code>editors/vscode</code>. Symlink the extension, then reload the window:</p>
+        <pre class="shell"><code># Cursor
+ln -sfn "$(pwd)/editors/vscode" "$HOME/.cursor/extensions/vantascript.vantascript-0.5.0"
+
+# VS Code
+ln -sfn "$(pwd)/editors/vscode" "$HOME/.vscode/extensions/vantascript.vantascript-0.5.0"</code></pre>
+        <div class="note">Next, skim the <a href="cli.html">CLI</a> or jump into the <a href="guide/index.html">language guide</a>.</div>
+
+      </article>
+  <nav class="doc-pager" aria-label="Page">
+
+    <a class="next" href="cli.html">
+      <span class="label">Next</span>
+      <span class="title">CLI</span>
+    </a>
+  </nav>
+    </main>
+  </div>
+  <script src="assets/js/main.js"></script>
+</body>
+</html>

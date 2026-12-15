@@ -1,0 +1,21 @@
+import fetch from "fetch"
+import json from "json"
+
+var res = fetch.get("https://httpbin.org/get")
+print(res.status)
+print(res.ok)
+print(res.url)
+
+var data = json.parse(res.body)
+print(data.url)
+
+# Object literals only allow identifier keys; use json.parse for hyphenated header names.
+var headers = json.parse("{\"Content-Type\": \"application/json\"}")
+var posted = fetch.post("https://httpbin.org/post", {
+  headers: headers,
+  body: json.stringify({ name: "vanta", ok: True }),
+  timeout: 15
+})
+print(posted.status)
+var echo = json.parse(posted.body)
+print(echo.json.name)

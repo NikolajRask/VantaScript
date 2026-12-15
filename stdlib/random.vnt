@@ -1,0 +1,22 @@
+# Native stdlib module `random` (implemented by the runtime).
+# Import:
+#   import random from "random"
+#   import * from "random" as random
+#
+# API (integer RNG — floats belong in the math module):
+#
+# random.seed()              -> int     # reseed from entropy, return seed
+# random.seed(n: int)        -> int     # set seed, return n
+# random.int(max: int)       -> int     # [0, max)
+# random.int(min: int, max: int) -> int # inclusive [min, max]
+# random.bool()              -> bool
+# random.choice(items)       -> any     # pick one element
+# random.pick(items)         -> any     # alias of choice
+# random.shuffle(items)      -> any[]   # shuffled copy
+# random.sample(items, k)    -> any[]   # k unique elements
+# random.bytes(n: int)       -> int[]   # n values in 0..255
+# random.index(n: int)       -> int     # [0, n)
+# random.index(items)        -> int     # valid index into array
+# random.chance(percent)     -> bool    # percent in 0..=100
+# random.sign()              -> int     # -1 or 1
+# random.fill(n, min, max)   -> int[]   # n inclusive random ints

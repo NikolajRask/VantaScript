@@ -1,0 +1,13 @@
+import random from "random"
+
+random.seed(42)
+
+print("int 1..=10:", random.int(1, 10))
+print("bool:", random.bool())
+print("choice:", random.choice(["a", "b", "c"]))
+print("shuffle:", random.shuffle([1, 2, 3, 4]))
+print("sample 2:", random.sample([1, 2, 3, 4, 5], 2))
+print("bytes:", random.bytes(4))
+print("chance 50%:", random.chance(50))
+print("sign:", random.sign())
+print("fill:", random.fill(5, 0, 9))

@@ -1,0 +1,28 @@
+# Native stdlib module `time` (implemented by the runtime).
+# Import:
+#   import time from "time"
+#   import * from "time" as time
+#
+# Clock (local wall clock; unix timestamps are float seconds):
+# time.now() / time.time()           -> float   # unix seconds
+# time.monotonic() / time.perf_counter() -> float  # process-local seconds
+# time.sleep(seconds)                -> null    # block (int or float, >= 0)
+#
+# Format / parse:
+# time.format()                      -> string  # now with "%Y-%m-%d %H:%M:%S"
+# time.format(fmt)                   -> string  # now with custom fmt
+# time.format(ts)                    -> string
+# time.format(ts, fmt)               -> string
+# time.parse(s)                      -> float   # local parse, default fmt
+# time.parse(s, fmt)                 -> float
+#   fmt supports strftime: %Y %y %m %d %H %M %S
+#
+# Local date parts (optional ts; default now) -> int:
+# time.year / month / day / hour / minute / second
+# time.weekday   # Monday=0 … Sunday=6
+# time.yday      # day of year 1..=366
+#
+# Convenience:
+# time.local(ts?) -> object {
+#   year, month, day, hour, minute, second, weekday, yday
+# }

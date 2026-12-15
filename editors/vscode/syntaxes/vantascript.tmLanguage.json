@@ -1,0 +1,313 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "VantaScript",
+  "scopeName": "source.vantascript",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#booleans" },
+    { "include": "#import" },
+    { "include": "#export" },
+    { "include": "#builtin-decl" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#variable-definition" },
+    { "include": "#function-definition" },
+    { "include": "#for-loop" },
+    { "include": "#while-loop" },
+    { "include": "#function-call" },
+    { "include": "#operators" },
+    { "include": "#punctuation" },
+    { "include": "#identifiers" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.vantascript",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.vantascript",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.vantascript",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "numbers": {
+      "name": "constant.numeric.integer.vantascript",
+      "match": "\\b[0-9]+\\b"
+    },
+    "booleans": {
+      "name": "constant.language.boolean.vantascript",
+      "match": "\\b(True|False|null)\\b"
+    },
+    "import": {
+      "patterns": [
+        {
+          "name": "meta.import.star.vantascript",
+          "match": "\\b(import)\\s+(\\*)\\s+(from)\\s+(\"[^\"]*\")\\s+(as)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.vantascript" },
+            "2": { "name": "constant.language.boolean.vantascript" },
+            "3": { "name": "keyword.control.vantascript" },
+            "4": { "name": "string.quoted.double.vantascript" },
+            "5": { "name": "keyword.control.vantascript" },
+            "6": { "name": "entity.name.type.vantascript" }
+          }
+        },
+        {
+          "name": "meta.import.named.vantascript",
+          "match": "\\b(import)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+(from)\\s+(\"[^\"]*\")\\s+(as)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.vantascript" },
+            "2": { "name": "entity.name.function.vantascript" },
+            "3": { "name": "keyword.control.vantascript" },
+            "4": { "name": "string.quoted.double.vantascript" },
+            "5": { "name": "keyword.control.vantascript" },
+            "6": { "name": "entity.name.type.vantascript" }
+          }
+        }
+      ]
+    },
+    "export": {
+      "patterns": [
+        {
+          "name": "meta.export.star.filter.vantascript",
+          "match": "\\b(export)\\s+(\\*)\\s*(:)\\s*(func|var)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.vantascript" },
+            "2": { "name": "constant.language.boolean.vantascript" },
+            "3": { "name": "keyword.operator.type.annotation.vantascript" },
+            "4": { "name": "storage.type.vantascript" }
+          }
+        },
+        {
+          "name": "meta.export.star.vantascript",
+          "match": "\\b(export)\\s+(\\*)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.vantascript" },
+            "2": { "name": "constant.language.boolean.vantascript" }
+          }
+        },
+        {
+          "name": "meta.export.func.vantascript",
+          "match": "\\b(export)\\s+(func)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.vantascript" },
+            "2": { "name": "storage.type.vantascript" },
+            "3": { "name": "entity.name.function.vantascript" }
+          }
+        },
+        {
+          "name": "meta.export.const.vantascript",
+          "match": "\\b(export)\\s+(const)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.vantascript" },
+            "2": { "name": "storage.type.vantascript" },
+            "3": { "name": "variable.other.constant.vantascript" }
+          }
+        },
+        {
+          "name": "meta.export.var.vantascript",
+          "match": "\\b(export)\\s+(var)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.vantascript" },
+            "2": { "name": "storage.type.vantascript" },
+            "3": { "name": "variable.other.readwrite.vantascript" }
+          }
+        },
+        {
+          "name": "meta.export.name.vantascript",
+          "match": "\\b(export)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.vantascript" },
+            "2": { "name": "entity.name.function.vantascript" }
+          }
+        }
+      ]
+    },
+    "builtin-decl": {
+      "name": "meta.builtin.decl.vantascript",
+      "match": "\\b(builtin)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.control.vantascript" },
+        "2": { "name": "support.function.builtin.vantascript" }
+      }
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "storage.type.vantascript",
+          "match": "\\b(var|const|func)\\b"
+        },
+        {
+          "name": "keyword.control.vantascript",
+          "match": "\\b(for|in|while|iterate|if|elif|else|break|continue|return|import|export|from|as|builtin|interface|free|read)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "entity.name.type.vantascript",
+          "match": "\\b(string|number|int|bool|null|any)\\b"
+        }
+      ]
+    },
+    "variable-definition": {
+      "patterns": [
+        {
+          "match": "\\b(const)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.vantascript" },
+            "2": { "name": "variable.other.constant.vantascript" }
+          }
+        },
+        {
+          "match": "\\b(var)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.vantascript" },
+            "2": { "name": "variable.other.readwrite.vantascript" }
+          }
+        }
+      ]
+    },
+    "function-definition": {
+      "match": "\\b(func)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "storage.type.vantascript" },
+        "2": { "name": "entity.name.function.vantascript" }
+      }
+    },
+    "for-loop": {
+      "patterns": [
+        {
+          "match": "\\b(for)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(,)\\s*([A-Za-z_][A-Za-z0-9_]*)\\s+(in)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.vantascript" },
+            "2": { "name": "variable.other.readwrite.vantascript" },
+            "3": { "name": "punctuation.separator.comma.vantascript" },
+            "4": { "name": "variable.other.readwrite.vantascript" },
+            "5": { "name": "keyword.control.vantascript" }
+          }
+        },
+        {
+          "match": "\\b(for)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+(in)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.vantascript" },
+            "2": { "name": "variable.other.readwrite.vantascript" },
+            "3": { "name": "keyword.control.vantascript" }
+          }
+        }
+      ]
+    },
+    "while-loop": {
+      "patterns": [
+        {
+          "match": "\\b(while)\\s+.+?\\s+(iterate)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.vantascript" },
+            "2": { "name": "keyword.control.vantascript" },
+            "3": { "name": "variable.other.readwrite.vantascript" }
+          }
+        },
+        {
+          "match": "\\b(while)\\b",
+          "name": "keyword.control.vantascript"
+        }
+      ]
+    },
+    "function-call": {
+      "patterns": [
+        {
+          "match": "\\b(print|range|len|str|int|float|type|read|input)\\s*(?=\\()",
+          "captures": {
+            "1": { "name": "support.function.builtin.vantascript" }
+          }
+        },
+        {
+          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()",
+          "captures": {
+            "1": { "name": "entity.name.function.vantascript" }
+          }
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.assignment.vantascript",
+          "match": "\\+=|-=|\\*=|/=|="
+        },
+        {
+          "name": "keyword.operator.comparison.vantascript",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.arithmetic.vantascript",
+          "match": "\\*\\*|//|\\+|\\-|\\*|/|%"
+        },
+        {
+          "name": "keyword.operator.type.annotation.vantascript",
+          "match": ":"
+        },
+        {
+          "name": "keyword.operator.arrow.vantascript",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.optional.vantascript",
+          "match": "\\?"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.section.parens.begin.vantascript",
+          "match": "\\("
+        },
+        {
+          "name": "punctuation.section.parens.end.vantascript",
+          "match": "\\)"
+        },
+        {
+          "name": "punctuation.section.brackets.begin.vantascript",
+          "match": "\\["
+        },
+        {
+          "name": "punctuation.section.brackets.end.vantascript",
+          "match": "\\]"
+        },
+        {
+          "name": "punctuation.section.block.begin.vantascript",
+          "match": "\\{"
+        },
+        {
+          "name": "punctuation.section.block.end.vantascript",
+          "match": "\\}"
+        },
+        {
+          "name": "punctuation.separator.comma.vantascript",
+          "match": ","
+        },
+        {
+          "name": "punctuation.accessor.vantascript",
+          "match": "\\."
+        }
+      ]
+    },
+    "identifiers": {
+      "name": "variable.other.readwrite.vantascript",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b"
+    }
+  }
+}

@@ -1,0 +1,813 @@
+# Hotseat chess — pure VantaScript (no chess stdlib).
+# Click a piece, then a highlighted square. Pawns auto-promote to queen.
+# Escape closes the window.
+
+import gui from "gui"
+
+# ─── tiny boolean helpers (language has no && / || / !) ───────────────────────
+
+func and2(a, b) {
+  if a == False { return False }
+  return b
+}
+
+func and3(a, b, c) {
+  if a == False { return False }
+  if b == False { return False }
+  return c
+}
+
+func or2(a, b) {
+  if a { return True }
+  return b
+}
+
+func not_(a) {
+  if a { return False }
+  return True
+}
+
+# ─── board helpers ────────────────────────────────────────────────────────────
+
+func sq(file, rank) {
+  return rank * 8 + file
+}
+
+func file_of(s) {
+  return s % 8
+}
+
+func rank_of(s) {
+  return s / 8
+}
+
+func on_board(f, r) {
+  if f < 0 { return False }
+  if f > 7 { return False }
+  if r < 0 { return False }
+  if r > 7 { return False }
+  return True
+}
+
+func set_sq(b, s, code) {
+  return b.remove_at(s).insert(s, code)
+}
+
+func empty_board() {
+  var b = []
+  for i in range(64) {
+    b = b.append("")
+  }
+  return b
+}
+
+func starting_board() {
+  var b = empty_board()
+  var back = ["r", "n", "b", "q", "k", "b", "n", "r"]
+  for i in range(8) {
+    b = set_sq(b, i, "w" + back[i])
+    b = set_sq(b, 56 + i, "b" + back[i])
+    b = set_sq(b, 8 + i, "wp")
+    b = set_sq(b, 48 + i, "bp")
+  }
+  return b
+}
+
+func is_white_piece(code) {
+  return code.starts_with("w")
+}
+
+func is_black_piece(code) {
+  return code.starts_with("b")
+}
+
+func piece_kind(code) {
+  if code == "" { return "" }
+  return code.list()[1]
+}
+
+func piece_letter(code) {
+  var k = piece_kind(code)
+  if k == "p" { return "P" }
+  if k == "n" { return "N" }
+  if k == "b" { return "B" }
+  if k == "r" { return "R" }
+  if k == "q" { return "Q" }
+  if k == "k" { return "K" }
+  return ""
+}
+
+func same_side(a, b) {
+  if a == "" { return False }
+  if b == "" { return False }
+  if is_white_piece(a) {
+    return is_white_piece(b)
+  }
+  return is_black_piece(b)
+}
+
+func opposite_color(turn) {
+  if turn == "white" { return "black" }
+  return "white"
+}
+
+func owns_piece(code, turn) {
+  if code == "" { return False }
+  if turn == "white" {
+    return is_white_piece(code)
+  }
+  return is_black_piece(code)
+}
+
+# ─── game state (globals mutated by helpers) ──────────────────────────────────
+
+var board = starting_board()
+var turn = "white"
+var castle_wk = True
+var castle_wq = True
+var castle_bk = True
+var castle_bq = True
+var ep = -1
+var halfmove = 0
+var status = "playing"
+var checked = False
+
+func reset_game() {
+  board = starting_board()
+  turn = "white"
+  castle_wk = True
+  castle_wq = True
+  castle_bk = True
+  castle_bq = True
+  ep = -1
+  halfmove = 0
+  status = "playing"
+  checked = False
+}
+
+# Snapshot / restore so we can try moves for legality checks.
+func snapshot() {
+  return {
+    board: board,
+    turn: turn,
+    castle_wk: castle_wk,
+    castle_wq: castle_wq,
+    castle_bk: castle_bk,
+    castle_bq: castle_bq,
+    ep: ep,
+    halfmove: halfmove,
+    status: status,
+    checked: checked
+  }
+}
+
+func restore(s) {
+  board = s.board
+  turn = s.turn
+  castle_wk = s.castle_wk
+  castle_wq = s.castle_wq
+  castle_bk = s.castle_bk
+  castle_bq = s.castle_bq
+  ep = s.ep
+  halfmove = s.halfmove
+  status = s.status
+  checked = s.checked
+}
+
+# ─── attack / check detection ─────────────────────────────────────────────────
+
+func find_king(color) {
+  var code = "wk"
+  if color == "black" { code = "bk" }
+  for i in range(64) {
+    if board[i] == code {
+      return i
+    }
+  }
+  return -1
+}
+
+func square_attacked(target, by_color) {
+  var tf = file_of(target)
+  var tr = rank_of(target)
+
+  # Pawns
+  var pdir = 1
+  if by_color == "black" { pdir = -1 }
+  for df in [-1, 1] {
+    var pf = tf + df
+    var pr = tr - pdir
+    if on_board(pf, pr) {
+      var ps = sq(pf, pr)
+      var pc = board[ps]
+      if pc != "" {
+        if owns_piece(pc, by_color) {
+          if piece_kind(pc) == "p" {
+            return True
+          }
+        }
+      }
+    }
+  }
+
+  # Knights
+  var kn = [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]]
+  for d in kn {
+    var nf = tf + d[0]
+    var nr = tr + d[1]
+    if on_board(nf, nr) {
+      var ns = sq(nf, nr)
+      var nc = board[ns]
+      if nc != "" {
+        if owns_piece(nc, by_color) {
+          if piece_kind(nc) == "n" {
+            return True
+          }
+        }
+      }
+    }
+  }
+
+  # King
+  for dr in range(-1, 2) {
+    for df2 in range(-1, 2) {
+      if and2(df2 == 0, dr == 0) {
+        # skip
+      } else {
+        var kf = tf + df2
+        var kr = tr + dr
+        if on_board(kf, kr) {
+          var ks = sq(kf, kr)
+          var kc = board[ks]
+          if kc != "" {
+            if owns_piece(kc, by_color) {
+              if piece_kind(kc) == "k" {
+                return True
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  # Sliding: bishop / queen diagonals
+  var bdirs = [[1, 1], [1, -1], [-1, 1], [-1, -1]]
+  for d2 in bdirs {
+    var bf = tf + d2[0]
+    var br = tr + d2[1]
+    while on_board(bf, br) {
+      var bs = sq(bf, br)
+      var bc = board[bs]
+      if bc != "" {
+        if owns_piece(bc, by_color) {
+          var bk = piece_kind(bc)
+          if or2(bk == "b", bk == "q") {
+            return True
+          }
+        }
+        break
+      }
+      bf = bf + d2[0]
+      br = br + d2[1]
+    }
+  }
+
+  # Sliding: rook / queen orthogonals
+  var rdirs = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+  for d3 in rdirs {
+    var rf = tf + d3[0]
+    var rr = tr + d3[1]
+    while on_board(rf, rr) {
+      var rs = sq(rf, rr)
+      var rc = board[rs]
+      if rc != "" {
+        if owns_piece(rc, by_color) {
+          var rk = piece_kind(rc)
+          if or2(rk == "r", rk == "q") {
+            return True
+          }
+        }
+        break
+      }
+      rf = rf + d3[0]
+      rr = rr + d3[1]
+    }
+  }
+
+  return False
+}
+
+func in_check(color) {
+  var k = find_king(color)
+  if k < 0 { return False }
+  return square_attacked(k, opposite_color(color))
+}
+
+# ─── move application (mutates globals) ───────────────────────────────────────
+
+func apply_move_raw(src, to) {
+  var piece = board[src]
+  var kind = piece_kind(piece)
+  var white = is_white_piece(piece)
+  var reset_half = False
+  if kind == "p" { reset_half = True }
+  if board[to] != "" { reset_half = True }
+
+  # En passant capture
+  if kind == "p" {
+    if ep == to {
+      if board[to] == "" {
+        var cap = to - 8
+        if white == False { cap = to + 8 }
+        board = set_sq(board, cap, "")
+        reset_half = True
+      }
+    }
+  }
+
+  board = set_sq(board, to, piece)
+  board = set_sq(board, src, "")
+
+  # Promotion → queen
+  if kind == "p" {
+    var promo_rank = 7
+    if white == False { promo_rank = 0 }
+    if rank_of(to) == promo_rank {
+      if white {
+        board = set_sq(board, to, "wq")
+      } else {
+        board = set_sq(board, to, "bq")
+      }
+    }
+  }
+
+  # Castling rook shift
+  if kind == "k" {
+    var rank = rank_of(src)
+    if and2(src == sq(4, rank), to == sq(6, rank)) {
+      board = set_sq(board, sq(5, rank), board[sq(7, rank)])
+      board = set_sq(board, sq(7, rank), "")
+    }
+    if and2(src == sq(4, rank), to == sq(2, rank)) {
+      board = set_sq(board, sq(3, rank), board[sq(0, rank)])
+      board = set_sq(board, sq(0, rank), "")
+    }
+  }
+
+  # Castling rights
+  if and2(white, kind == "k") {
+    castle_wk = False
+    castle_wq = False
+  }
+  if and2(white == False, kind == "k") {
+    castle_bk = False
+    castle_bq = False
+  }
+  if and2(white, kind == "r") {
+    if src == 0 { castle_wq = False }
+    if src == 7 { castle_wk = False }
+  }
+  if and2(white == False, kind == "r") {
+    if src == 56 { castle_bq = False }
+    if src == 63 { castle_bk = False }
+  }
+  if to == 0 { castle_wq = False }
+  if to == 7 { castle_wk = False }
+  if to == 56 { castle_bq = False }
+  if to == 63 { castle_bk = False }
+
+  # En passant target
+  ep = -1
+  if kind == "p" {
+    var fr = rank_of(src)
+    var tr = rank_of(to)
+    var diff = tr - fr
+    if diff < 0 { diff = 0 - diff }
+    if diff == 2 {
+      ep = sq(file_of(src), (fr + tr) / 2)
+    }
+  }
+
+  if reset_half {
+    halfmove = 0
+  } else {
+    halfmove = halfmove + 1
+  }
+
+  turn = opposite_color(turn)
+}
+
+# ─── pseudo-legal move generation ─────────────────────────────────────────────
+
+func add_move(moves, src, to) {
+  return moves.append({ src: src, dst: to })
+}
+
+func gen_slider(moves, src, dirs, color) {
+  var f0 = file_of(src)
+  var r0 = rank_of(src)
+  for d in dirs {
+    var f = f0 + d[0]
+    var r = r0 + d[1]
+    while on_board(f, r) {
+      var to = sq(f, r)
+      var occ = board[to]
+      if occ == "" {
+        moves = add_move(moves, src, to)
+      } else {
+        if owns_piece(occ, color) == False {
+          moves = add_move(moves, src, to)
+        }
+        break
+      }
+      f = f + d[0]
+      r = r + d[1]
+    }
+  }
+  return moves
+}
+
+func can_castle(king_side, color) {
+  var src = find_king(color)
+  if src < 0 { return False }
+
+  if king_side {
+    if color == "white" {
+      if castle_wk == False { return False }
+    } else {
+      if castle_bk == False { return False }
+    }
+  } else {
+    if color == "white" {
+      if castle_wq == False { return False }
+    } else {
+      if castle_bq == False { return False }
+    }
+  }
+
+  if in_check(color) { return False }
+
+  var rank = rank_of(src)
+  var enemy = opposite_color(color)
+
+  if king_side {
+    if board[sq(5, rank)] != "" { return False }
+    if board[sq(6, rank)] != "" { return False }
+    if square_attacked(sq(5, rank), enemy) { return False }
+    if square_attacked(sq(6, rank), enemy) { return False }
+    return True
+  }
+
+  if board[sq(1, rank)] != "" { return False }
+  if board[sq(2, rank)] != "" { return False }
+  if board[sq(3, rank)] != "" { return False }
+  if square_attacked(sq(3, rank), enemy) { return False }
+  if square_attacked(sq(2, rank), enemy) { return False }
+  return True
+}
+
+func gen_pseudo_from(src) {
+  var moves = []
+  var piece = board[src]
+  if piece == "" { return moves }
+  if owns_piece(piece, turn) == False { return moves }
+
+  var kind = piece_kind(piece)
+  var color = turn
+  var f = file_of(src)
+  var r = rank_of(src)
+
+  if kind == "p" {
+    var dir = 1
+    var start = 1
+    if color == "black" {
+      dir = 0 - 1
+      start = 6
+    }
+    var r1 = r + dir
+    if on_board(f, r1) {
+      var to1 = sq(f, r1)
+      if board[to1] == "" {
+        moves = add_move(moves, src, to1)
+        if r == start {
+          var r2 = r + dir * 2
+          var to2 = sq(f, r2)
+          if board[to2] == "" {
+            moves = add_move(moves, src, to2)
+          }
+        }
+      }
+    }
+    for df in [-1, 1] {
+      var cf = f + df
+      var cr = r + dir
+      if on_board(cf, cr) {
+        var cto = sq(cf, cr)
+        var target = board[cto]
+        if target != "" {
+          if owns_piece(target, color) == False {
+            moves = add_move(moves, src, cto)
+          }
+        } else {
+          if ep == cto {
+            moves = add_move(moves, src, cto)
+          }
+        }
+      }
+    }
+  }
+
+  if kind == "n" {
+    var kn = [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]]
+    for d in kn {
+      var nf = f + d[0]
+      var nr = r + d[1]
+      if on_board(nf, nr) {
+        var nto = sq(nf, nr)
+        var nocc = board[nto]
+        if nocc == "" {
+          moves = add_move(moves, src, nto)
+        } else {
+          if owns_piece(nocc, color) == False {
+            moves = add_move(moves, src, nto)
+          }
+        }
+      }
+    }
+  }
+
+  if kind == "b" {
+    moves = gen_slider(moves, src, [[1, 1], [1, -1], [-1, 1], [-1, -1]], color)
+  }
+  if kind == "r" {
+    moves = gen_slider(moves, src, [[1, 0], [-1, 0], [0, 1], [0, -1]], color)
+  }
+  if kind == "q" {
+    moves = gen_slider(moves, src, [[1, 1], [1, -1], [-1, 1], [-1, -1]], color)
+    moves = gen_slider(moves, src, [[1, 0], [-1, 0], [0, 1], [0, -1]], color)
+  }
+
+  if kind == "k" {
+    for dr in range(-1, 2) {
+      for df in range(-1, 2) {
+        if and2(df == 0, dr == 0) {
+          # skip
+        } else {
+          var kf = f + df
+          var kr = r + dr
+          if on_board(kf, kr) {
+            var kto = sq(kf, kr)
+            var kocc = board[kto]
+            if kocc == "" {
+              moves = add_move(moves, src, kto)
+            } else {
+              if owns_piece(kocc, color) == False {
+                moves = add_move(moves, src, kto)
+              }
+            }
+          }
+        }
+      }
+    }
+    if can_castle(True, color) {
+      moves = add_move(moves, src, sq(6, r))
+    }
+    if can_castle(False, color) {
+      moves = add_move(moves, src, sq(2, r))
+    }
+  }
+
+  return moves
+}
+
+func legal_from(src) {
+  var out = []
+  var pseudo = gen_pseudo_from(src)
+  var mover = turn
+  for m in pseudo {
+    var snap = snapshot()
+    apply_move_raw(m.src, m.dst)
+    if in_check(mover) == False {
+      out = out.append(m)
+    }
+    restore(snap)
+  }
+  return out
+}
+
+func any_legal_moves() {
+  for s in range(64) {
+    var code = board[s]
+    if code != "" {
+      if owns_piece(code, turn) {
+        var ms = legal_from(s)
+        if len(ms) > 0 {
+          return True
+        }
+      }
+    }
+  }
+  return False
+}
+
+func refresh_status() {
+  checked = in_check(turn)
+  if halfmove >= 100 {
+    status = "draw"
+    return
+  }
+  if any_legal_moves() {
+    status = "playing"
+  } else {
+    if checked {
+      status = "checkmate"
+    } else {
+      status = "stalemate"
+    }
+  }
+}
+
+func try_move(src, to) {
+  var ms = legal_from(src)
+  for m in ms {
+    if m.dst == to {
+      apply_move_raw(src, to)
+      refresh_status()
+      return True
+    }
+  }
+  return False
+}
+
+func is_move_target(targets, s) {
+  for m in targets {
+    if m.dst == s {
+      return True
+    }
+  }
+  return False
+}
+
+# ─── GUI ──────────────────────────────────────────────────────────────────────
+
+var win = gui.window({
+  title: "Vanta Chess",
+  width: 720,
+  height: 560
+})
+
+var selected = -1
+var targets = []
+
+var origin_x = 40
+var origin_y = 40
+var cell = 56
+var light = 0xeee8d5
+var dark = 0x6b8f71
+var sel_color = 0xf4a261
+var move_color = 0x2a9d8f
+var panel_bg = 0x1a1a2e
+
+refresh_status()
+
+while gui.is_open(win) {
+  gui.frame(win)
+  gui.clear(win, panel_bg)
+
+  var mouse = gui.mouse(win)
+
+  if mouse.clicked {
+    var mx = mouse.x - origin_x
+    var my = mouse.y - origin_y
+    if mx >= 0 {
+      if my >= 0 {
+        if mx < cell * 8 {
+          if my < cell * 8 {
+            var file = mx / cell
+            var visu = my / cell
+            var rank = 7 - visu
+            var clicked = sq(file, rank)
+
+            if status == "playing" {
+              if selected < 0 {
+                var code = board[clicked]
+                if owns_piece(code, turn) {
+                  selected = clicked
+                  targets = legal_from(clicked)
+                }
+              } else {
+                if is_move_target(targets, clicked) {
+                  try_move(selected, clicked)
+                  selected = -1
+                  targets = []
+                } else {
+                  var code2 = board[clicked]
+                  if owns_piece(code2, turn) {
+                    selected = clicked
+                    targets = legal_from(clicked)
+                  } else {
+                    selected = -1
+                    targets = []
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  for file in range(8) {
+    for visu in range(8) {
+      var rank = 7 - visu
+      var s = sq(file, rank)
+      var x = origin_x + file * cell
+      var y = origin_y + visu * cell
+      var color = light
+      if (file + rank) % 2 == 1 {
+        color = dark
+      }
+      if selected == s {
+        color = sel_color
+      } else {
+        if is_move_target(targets, s) {
+          color = move_color
+        }
+      }
+      gui.fill_rect(win, x, y, cell, cell, color)
+
+      var code = board[s]
+      if code != "" {
+        var letter = piece_letter(code)
+        var ink = 0x111111
+        if is_white_piece(code) {
+          ink = 0xffffff
+        }
+        gui.fill_circle(win, x + cell / 2, y + cell / 2, 18, 0x000000)
+        if is_white_piece(code) {
+          gui.fill_circle(win, x + cell / 2, y + cell / 2, 16, 0xd9d9d9)
+        } else {
+          gui.fill_circle(win, x + cell / 2, y + cell / 2, 16, 0x2b2b2b)
+        }
+        gui.text(win, x + 16, y + 16, letter, ink, 3)
+      }
+    }
+  }
+
+  for file in range(8) {
+    var ch = "abcdefgh".list()[file]
+    gui.text(win, origin_x + file * cell + 22, origin_y + 8 * cell + 8, ch, 0xc9c9c9, 1)
+  }
+  for visu in range(8) {
+    var rank = 7 - visu
+    gui.text(win, origin_x - 18, origin_y + visu * cell + 20, str(rank + 1), 0xc9c9c9, 1)
+  }
+
+  gui.stroke_rect(win, origin_x - 1, origin_y - 1, cell * 8 + 2, cell * 8 + 2, 0xffffff)
+
+  var info_x = origin_x + cell * 8 + 24
+  gui.text(win, info_x, 48, "Vanta Chess", 0xffffff, 2)
+  gui.text(win, info_x, 90, "Turn: " + turn, 0xc9c9c9, 1)
+
+  var status_line = "Status: " + status
+  if and2(checked, status == "playing") {
+    status_line = "Status: check"
+  }
+  gui.text(win, info_x, 114, status_line, 0xf4a261, 1)
+
+  if status == "checkmate" {
+    if turn == "white" {
+      gui.text(win, info_x, 150, "Black wins!", 0xe94560, 2)
+    } else {
+      gui.text(win, info_x, 150, "White wins!", 0xe94560, 2)
+    }
+  }
+  if status == "stalemate" {
+    gui.text(win, info_x, 150, "Stalemate", 0xe94560, 2)
+  }
+  if status == "draw" {
+    gui.text(win, info_x, 150, "Draw", 0xe94560, 2)
+  }
+
+  gui.text(win, info_x, 220, "Click a piece, then", 0x888888, 1)
+  gui.text(win, info_x, 240, "a highlighted square.", 0x888888, 1)
+  gui.text(win, info_x, 270, "Pawns promote to Q.", 0x888888, 1)
+  gui.text(win, info_x, 290, "Pure VantaScript.", 0x888888, 1)
+
+  if gui.button(win, "New game", info_x, 330, 140, 36) {
+    reset_game()
+    selected = -1
+    targets = []
+    refresh_status()
+  }
+
+  if gui.key_down(win, "escape") {
+    gui.close(win)
+  } else {
+    gui.present(win)
+  }
+}
+
+print("thanks for playing")

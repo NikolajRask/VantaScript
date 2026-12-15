@@ -1,0 +1,18 @@
+# Native stdlib module `test` (implemented by the runtime).
+# Import:
+#   import test from "test"
+#   import * from "test" as test
+#
+# Soft checks return { ok: bool, message: string } (empty message on success):
+# test.eq(actual, expected) -> object
+# test.neq(actual, expected) -> object
+# test.is_true(value) -> object
+# test.is_false(value) -> object
+# test.is_null(value) -> object
+# test.near(actual, expected, tol) -> object   # numbers; |actual - expected| <= tol
+# test.contains(haystack, needle) -> object    # string substring or array membership
+# test.type_is(value, name: string) -> object  # same strings as builtin type(...)
+#
+# Hard failure (runtime error → exit 1):
+# test.assert(result)   # bool, or soft-check { ok, message }
+# test.fail(message: string)

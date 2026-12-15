@@ -1,0 +1,28 @@
+# Native stdlib module `json` (implemented by the runtime).
+# Import:
+#   import json from "json"
+#   import * from "json" as json
+#
+# Core:
+# json.parse(text: string) -> any
+# json.stringify(value) -> string
+# json.stringify(value, indent: int) -> string   # pretty-print, indent >= 0
+# json.valid(text: string) -> bool
+#
+# Object helpers:
+# json.keys(obj) -> string[]
+# json.values(obj) -> any[]
+# json.entries(obj) -> any[]   # [[key, value], ...]
+# json.has(obj, key: string) -> bool
+# json.get(obj, key: string) -> any              # missing -> null
+# json.get(obj, key: string, default) -> any
+# json.set(obj, key: string, value) -> object    # returns updated object
+#
+# Type / utility:
+# json.is_object(value) -> bool
+# json.is_array(value) -> bool
+# json.is_null(value) -> bool
+# json.is_string(value) -> bool
+# json.is_number(value) -> bool   # int or float
+# json.is_bool(value) -> bool
+# json.clone(value) -> any        # deep clone of JSON-compatible values

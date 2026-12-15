@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Language overview — VantaScript</title>
+  <meta name="description" content="What VantaScript is, how it runs, and what is supported today." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/main.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="../index.html"><span class="brand-mark">V</span> VantaScript</a>
+    <nav class="header-nav" aria-label="Primary">
+      <a href="../getting-started.html">Get started</a>
+      <a href="../guide/index.html">Language</a>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="docs-sidebar">Menu</button>
+  </header>
+  <div class="docs-shell">
+    <aside class="sidebar" id="docs-sidebar" aria-label="Documentation">
+      <div class="sidebar-label">Start</div>
+      <a href="../getting-started.html">Getting started</a>
+      <a href="../cli.html">CLI</a>
+      <div class="sidebar-label">Language guide</div>
+      <a href="../guide/index.html" aria-current="page">Overview</a>
+      <a href="../guide/variables.html">Variables</a>
+      <a href="../guide/types-and-values.html">Types & values</a>
+      <a href="../guide/objects.html">Objects & interfaces</a>
+      <a href="../guide/operators.html">Operators</a>
+      <a href="../guide/control-flow.html">Control flow</a>
+      <a href="../guide/functions.html">Functions</a>
+      <a href="../guide/modules.html">Modules</a>
+      <div class="sidebar-label">Reference</div>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </aside>
+    <main class="doc-main">
+      <article class="doc-article">
+
+        <h1>Language overview</h1>
+        <p class="lead">Vanta (VantaScript) mixes Python’s ease of writing with optional TypeScript-style types. Source files use the <code>.vnt</code> extension.</p>
+
+        <h2>How it runs</h2>
+        <p>Programs go through a classic pipeline:</p>
+        <ol>
+          <li><strong>Lexer</strong> — source → tokens</li>
+          <li><strong>Parser</strong> — tokens → AST</li>
+          <li><strong>Interpreter</strong> — tree-walking evaluation</li>
+        </ol>
+        <p>There is no bytecode or JIT yet; execution is a direct walk of the AST.</p>
+
+        <h2>Status</h2>
+        <p>The language is a working scaffold. Supported today:</p>
+        <ul>
+          <li>Strings, ints, floats, bools (<code>True</code>/<code>False</code>), <code>null</code>, arrays, tuples, objects</li>
+          <li><code>interface</code> / <code>interface free</code>, optional type annotations (<code>any</code>)</li>
+          <li><code>var</code> / <code>const</code>, <code>func</code>, <code>for</code>, <code>while</code>, <code>if</code>/<code>elif</code>/<code>else</code></li>
+          <li><code>import</code> / <code>export</code> modules</li>
+          <li>Builtins: <code>print</code>, <code>range</code>, <code>len</code>, <code>str</code>, <code>int</code>, <code>float</code>, <code>type</code>, <code>read</code>, <code>input</code></li>
+          <li>Native stdlibs: <code>random</code>, <code>math</code>, <code>time</code></li>
+        </ul>
+
+        <h2>Not yet</h2>
+        <ul>
+          <li>Logical operators (<code>and</code> / <code>or</code> / <code>not</code>)</li>
+          <li>Methods on collections, classes, closures</li>
+          <li>First-class functions (functions are named, not values)</li>
+        </ul>
+
+        <h2>Comments</h2>
+        <pre class="vnt"><code># line comments start with #</code></pre>
+        <p>No semicolons. Newlines separate statements.</p>
+
+      </article>
+  <nav class="doc-pager" aria-label="Page">
+    <a class="prev" href="../cli.html">
+      <span class="label">Previous</span>
+      <span class="title">CLI</span>
+    </a>
+    <a class="next" href="../guide/variables.html">
+      <span class="label">Next</span>
+      <span class="title">Variables</span>
+    </a>
+  </nav>
+    </main>
+  </div>
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>

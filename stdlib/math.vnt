@@ -1,0 +1,45 @@
+# Native stdlib module `math` (implemented by the runtime).
+# Import:
+#   import math from "math"
+#   import * from "math" as math
+#
+# Constants (uppercase + common lowercase aliases):
+#   math.PI / math.pi
+#   math.E  / math.e
+#   math.TAU / math.tau
+#   math.INF / math.inf
+#   math.NAN / math.nan
+#   math.PHI / math.phi          # golden ratio
+#   math.SQRT2 / math.sqrt2
+#   math.SQRT1_2                 # 1/√2
+#   math.LN2, math.LN10
+#   math.LOG2E, math.LOG10E
+#   math.FRAC_PI_2, math.FRAC_PI_3, math.FRAC_PI_4, math.FRAC_1_PI
+#
+# Numeric helpers:
+# math.abs(x)                 -> int|float
+# math.fabs(x)                -> float
+# math.ceil(x) / floor / trunc / round -> float
+# math.sign(x)                -> int|float
+# math.min(a, b) / max(a, b)
+# math.clamp(x, lo, hi)
+# math.copysign(x, y)         -> float
+# math.fmod(x, y)             -> float
+#
+# Powers / roots / logs:
+# math.sqrt(x) / cbrt(x) / pow(x, y) / hypot(x, y)
+# math.exp(x) / expm1(x)
+# math.log(x) / log10(x) / log2(x) / log1p(x)
+#
+# Trig / hyperbolic:
+# math.sin / cos / tan / asin / acos / atan / atan2
+# math.sinh / cosh / tanh / asinh / acosh / atanh
+# math.degrees(x) / radians(x)
+#
+# Classification:
+# math.isnan(x) / isinf(x) / isfinite(x) -> bool
+#
+# Integer-domain:
+# math.gcd(a, b) / lcm(a, b) -> int
+# math.factorial(n) / isqrt(n) -> int
+# math.comb(n, k) / perm(n) / perm(n, k) -> int

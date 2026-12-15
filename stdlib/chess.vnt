@@ -1,0 +1,27 @@
+# Native stdlib module `chess` (implemented by the runtime).
+# Import:
+#   import chess from "chess"
+#   import * from "chess" as chess
+#
+# Game handle: object { id: int } (also accepts bare int id).
+# Squares: algebraic "e2" or index 0..=63 (0=a1 … 63=h8).
+# Pieces on the board: "" or two-letter codes "wp","wn","wb","wr","wq","wk"
+#   and black "bp","bn","bb","br","bq","bk".
+#
+# chess.new() -> object
+# chess.reset(game) -> null
+# chess.board(game) -> string[64]
+# chess.turn(game) -> string          # "white" | "black"
+# chess.piece(game, square) -> string
+# chess.moves_from(game, square) -> object[]
+#   each move: { from, to, from_sq, to_sq }
+# chess.move(game, from, to) -> object  # { ok, message }
+# chess.in_check(game) -> bool
+# chess.status(game) -> string
+#   "playing" | "checkmate" | "stalemate" | "draw"
+# chess.fen(game) -> string
+# chess.square(sq) -> string            # index → "e4"
+# chess.square(file, rank) -> int       # 0..=7 → index
+#
+# Rules: legal moves only (checks filtered), castling, en passant,
+# pawn promotion auto-queens. No AI — hotseat two-player.

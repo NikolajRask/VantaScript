@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Examples — VantaScript</title>
+  <meta name="description" content="Sample VantaScript programs from the examples/ folder." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/main.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="index.html"><span class="brand-mark">V</span> VantaScript</a>
+    <nav class="header-nav" aria-label="Primary">
+      <a href="getting-started.html">Get started</a>
+      <a href="guide/index.html">Language</a>
+      <a href="builtins.html">Builtins</a>
+      <a href="examples.html">Examples</a>
+    </nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="docs-sidebar">Menu</button>
+  </header>
+  <div class="docs-shell">
+    <aside class="sidebar" id="docs-sidebar" aria-label="Documentation">
+      <div class="sidebar-label">Start</div>
+      <a href="getting-started.html">Getting started</a>
+      <a href="cli.html">CLI</a>
+      <div class="sidebar-label">Language guide</div>
+      <a href="guide/index.html">Overview</a>
+      <a href="guide/variables.html">Variables</a>
+      <a href="guide/types-and-values.html">Types & values</a>
+      <a href="guide/objects.html">Objects & interfaces</a>
+      <a href="guide/operators.html">Operators</a>
+      <a href="guide/control-flow.html">Control flow</a>
+      <a href="guide/functions.html">Functions</a>
+      <a href="guide/modules.html">Modules</a>
+      <div class="sidebar-label">Reference</div>
+      <a href="builtins.html">Builtins</a>
+      <a href="examples.html" aria-current="page">Examples</a>
+    </aside>
+    <main class="doc-main">
+      <article class="doc-article">
+
+        <h1>Examples</h1>
+        <p class="lead">Runnable samples live in <code>examples/</code>. Run any of them with <code>./vnt examples/&lt;file&gt;.vnt</code>.</p>
+
+        <h2>hello.vnt</h2>
+        <pre class="vnt"><code>print("Hello, World!")</code></pre>
+
+        <h2>app.vnt</h2>
+        <p>A small end-to-end program: variables, a function, and a loop.</p>
+        <pre class="vnt"><code>func greet(name: string) -&gt; string {
+  return "Hello, " + name
+}
+
+var people: string[] = ["Vanta", "World"]
+
+for i, name in people {
+  print(i, greet(name))
+}
+
+var total = 0
+for n in range(1, 4) {
+  total += n
+}
+print("sum 1..3 =", total)</code></pre>
+
+        <h2>math_lib.vnt</h2>
+        <pre class="vnt"><code>export func add(a, b) {
+  return a + b
+}
+
+export var PI: int = 3</code></pre>
+
+        <h2>import_demo.vnt</h2>
+        <pre class="vnt"><code>import add from "math_lib" as sum
+import * from "math_lib" as math
+
+print(sum(1, 2))
+print(math.PI)
+print(math.add(2, 3))</code></pre>
+
+        <h2>objects.vnt</h2>
+        <pre class="vnt"><code>interface free Test {
+  x: string
+  y: int[]
+  t: any
+}
+
+var x: Test = {
+  x: "test",
+  y: [1, 2, 3],
+  t: 10
+}
+
+x.h = 10
+print(x.h)</code></pre>
+
+        <h2>random_demo.vnt</h2>
+        <pre class="vnt"><code>import random from "random"
+random.seed(42)
+print(random.int(1, 10))
+print(random.choice(["a", "b", "c"]))</code></pre>
+
+        <h2>math_demo.vnt</h2>
+        <pre class="vnt"><code>import math from "math"
+print(math.PI)
+print(math.sin(math.PI / 2))
+print(math.sqrt(2))
+print(math.gcd(48, 18))</code></pre>
+
+        <h2>time_demo.vnt</h2>
+        <pre class="vnt"><code>import time from "time"
+print(time.format())
+print(time.year(), time.month(), time.day())
+time.sleep(0.05)
+print(time.monotonic())</code></pre>
+
+      </article>
+  <nav class="doc-pager" aria-label="Page">
+    <a class="prev" href="builtins.html">
+      <span class="label">Previous</span>
+      <span class="title">Builtins</span>
+    </a>
+
+  </nav>
+    </main>
+  </div>
+  <script src="assets/js/main.js"></script>
+</body>
+</html>

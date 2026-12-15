@@ -1,0 +1,5 @@
+read "sample.txt" as text
+print(text)
+
+var again: string = read("sample.txt")
+print(again)

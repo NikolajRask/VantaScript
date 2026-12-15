@@ -1,0 +1,44 @@
+import gui from "gui"
+
+var win = gui.window({
+  title: "Vanta GUI",
+  width: 640,
+  height: 420
+})
+
+var clicks = 0
+var checked = False
+var volume = 0.4
+
+while gui.is_open(win) {
+  gui.frame(win)
+  gui.clear(win, 0x1a1a2e)
+
+  gui.fill_rect(win, 24, 24, 220, 72, 0xe94560)
+  gui.text(win, 40, 52, "Hello Vanta", 0xffffff)
+
+  gui.fill_circle(win, 520, 70, 36, 0x0f3460)
+  gui.stroke_rect(win, 460, 34, 120, 72, 0xe94560)
+  gui.line(win, 24, 120, 616, 120, 0x533483)
+
+  gui.label(win, "Immediate-mode GUI demo", 24, 140, 0xc9c9c9)
+
+  if gui.button(win, "Click me", 24, 180, 120, 36) {
+    clicks = clicks + 1
+    print("clicked:", clicks)
+  }
+
+  gui.label(win, "clicks: " + str(clicks), 160, 190, 0xffffff)
+
+  checked = gui.checkbox(win, "demo_check", "Enable glow", 24, 240, checked)
+  volume = gui.slider(win, "demo_vol", 24, 290, 280, volume, 0.0, 1.0)
+  gui.label(win, "volume: " + str(volume), 24, 320, 0xc9c9c9)
+
+  if gui.key_down(win, "escape") {
+    gui.close(win)
+  } else {
+    gui.present(win)
+  }
+}
+
+print("window closed")

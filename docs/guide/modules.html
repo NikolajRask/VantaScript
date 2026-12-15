@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Modules — VantaScript</title>
+  <meta name="description" content="Import and export VantaScript modules across .vnt files." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/main.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="../index.html"><span class="brand-mark">V</span> VantaScript</a>
+    <nav class="header-nav" aria-label="Primary">
+      <a href="../getting-started.html">Get started</a>
+      <a href="../guide/index.html">Language</a>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="docs-sidebar">Menu</button>
+  </header>
+  <div class="docs-shell">
+    <aside class="sidebar" id="docs-sidebar" aria-label="Documentation">
+      <div class="sidebar-label">Start</div>
+      <a href="../getting-started.html">Getting started</a>
+      <a href="../cli.html">CLI</a>
+      <div class="sidebar-label">Language guide</div>
+      <a href="../guide/index.html">Overview</a>
+      <a href="../guide/variables.html">Variables</a>
+      <a href="../guide/types-and-values.html">Types & values</a>
+      <a href="../guide/objects.html">Objects & interfaces</a>
+      <a href="../guide/operators.html">Operators</a>
+      <a href="../guide/control-flow.html">Control flow</a>
+      <a href="../guide/functions.html">Functions</a>
+      <a href="../guide/modules.html" aria-current="page">Modules</a>
+      <div class="sidebar-label">Reference</div>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </aside>
+    <main class="doc-main">
+      <article class="doc-article">
+
+        <h1>Modules</h1>
+        <p class="lead">Names are private unless exported. Imports always use <code>as</code> to bind a local alias.</p>
+
+        <h2>Export</h2>
+        <pre class="vnt"><code>export *              # every top-level func and global var
+export *:func         # every top-level func
+export *:var          # every top-level global var
+
+export func add(a, b) {
+  return a + b
+}
+
+export var PI: int = 3
+
+func helper() { }
+export helper         # export after defining</code></pre>
+        <p><code>export *</code> / <code>export *:func</code> / <code>export *:var</code> are whole-file markers — position in the file does not matter. Only one star-export form is allowed per file.</p>
+
+        <h2>Import</h2>
+        <pre class="vnt"><code>import add from "math_lib" as sum
+print(sum(1, 2))
+
+import * from "math_lib" as math
+print(math.PI)
+print(math.add(2, 3))
+
+# no `as` → whole module under that name (stdlib-friendly)
+import random from "random"
+print(random.int(1, 10))</code></pre>
+        <ul>
+          <li>Paths are resolved relative to the importing file; if missing, known stdlib names (e.g. <code>random</code>, <code>math</code>, <code>time</code>) are used.</li>
+          <li>Omit <code>.vnt</code> and it is appended automatically for file modules.</li>
+          <li><code>import name from "path" as alias</code> binds a function or var export.</li>
+          <li><code>import name from "path"</code> (no <code>as</code>) binds the whole module as <code>name</code>.</li>
+          <li><code>import * from "path" as alias</code> also binds a module (alias required).</li>
+          <li>Circular imports are detected and rejected.</li>
+        </ul>
+        <div class="note">See <code>examples/math_demo.vnt</code>, <code>examples/time_demo.vnt</code>, <code>examples/import_demo.vnt</code>, and the <a href="../builtins.html">Builtins</a> docs.</div>
+
+      </article>
+  <nav class="doc-pager" aria-label="Page">
+    <a class="prev" href="../guide/functions.html">
+      <span class="label">Previous</span>
+      <span class="title">Functions</span>
+    </a>
+    <a class="next" href="../builtins.html">
+      <span class="label">Next</span>
+      <span class="title">Builtins</span>
+    </a>
+  </nav>
+    </main>
+  </div>
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>

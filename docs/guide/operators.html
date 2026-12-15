@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Operators — VantaScript</title>
+  <meta name="description" content="Arithmetic, comparison, and operator precedence in VantaScript." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/main.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="../index.html"><span class="brand-mark">V</span> VantaScript</a>
+    <nav class="header-nav" aria-label="Primary">
+      <a href="../getting-started.html">Get started</a>
+      <a href="../guide/index.html">Language</a>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="docs-sidebar">Menu</button>
+  </header>
+  <div class="docs-shell">
+    <aside class="sidebar" id="docs-sidebar" aria-label="Documentation">
+      <div class="sidebar-label">Start</div>
+      <a href="../getting-started.html">Getting started</a>
+      <a href="../cli.html">CLI</a>
+      <div class="sidebar-label">Language guide</div>
+      <a href="../guide/index.html">Overview</a>
+      <a href="../guide/variables.html">Variables</a>
+      <a href="../guide/types-and-values.html">Types & values</a>
+      <a href="../guide/objects.html">Objects & interfaces</a>
+      <a href="../guide/operators.html" aria-current="page">Operators</a>
+      <a href="../guide/control-flow.html">Control flow</a>
+      <a href="../guide/functions.html">Functions</a>
+      <a href="../guide/modules.html">Modules</a>
+      <div class="sidebar-label">Reference</div>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </aside>
+    <main class="doc-main">
+      <article class="doc-article">
+
+        <h1>Operators</h1>
+        <p class="lead">Arithmetic and comparisons work on ints and floats; <code>+</code> also concatenates strings. There are no logical <code>and</code>/<code>or</code>/<code>not</code> yet.</p>
+
+        <h2>Arithmetic</h2>
+        <pre class="vnt"><code>2 + 3      # add (also string concat)
+5 - 2      # subtract
+3 * 4      # multiply
+7 / 2      # divide (int truncate toward zero)
+7 // 2     # floor divide (ints only)
+7 % 2      # modulo (ints only)
+2 ** 8     # power
+1.5 + 2    # mixed → float
+2 ** 0.5   # float power
+-n         # unary negation</code></pre>
+        <p><code>"hi" + "!"</code> concatenates. Mixed int/float arithmetic promotes to float. <code>//</code> and <code>%</code> require ints. Division or modulo by zero is a runtime error.</p>
+
+        <h2>Comparisons</h2>
+        <pre class="vnt"><code>1 == 1
+1 != 2
+3 &gt; 2
+2 &lt; 3
+3 &gt;= 3
+2 &lt;= 3
+1 == 1.0</code></pre>
+        <p><code>==</code> / <code>!=</code> compare structurally (ints and floats may compare across kinds). Ordered compares (<code>&lt;</code> <code>&gt;</code> <code>&lt;=</code> <code>&gt;=</code>) require numeric operands.</p>
+
+        <h2>Precedence</h2>
+        <p>From high to low:</p>
+        <ol>
+          <li>Primary: index <code>[]</code>, call <code>()</code>, member <code>.</code></li>
+          <li>Unary <code>-</code></li>
+          <li><code>**</code> (right-associative)</li>
+          <li><code>*</code> <code>/</code> <code>//</code> <code>%</code></li>
+          <li><code>+</code> <code>-</code></li>
+          <li>Comparisons</li>
+        </ol>
+
+      </article>
+  <nav class="doc-pager" aria-label="Page">
+    <a class="prev" href="../guide/objects.html">
+      <span class="label">Previous</span>
+      <span class="title">Objects & interfaces</span>
+    </a>
+    <a class="next" href="../guide/control-flow.html">
+      <span class="label">Next</span>
+      <span class="title">Control flow</span>
+    </a>
+  </nav>
+    </main>
+  </div>
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>

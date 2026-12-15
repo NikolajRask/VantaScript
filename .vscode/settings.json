@@ -1,0 +1,73 @@
+{
+  "files.associations": {
+    "*.vnt": "vantascript"
+  },
+  "workbench.iconTheme": "material-icon-theme",
+  "material-icon-theme.files.customClones": [
+    {
+      "name": "vantascript",
+      "base": "typescript",
+      "color": "#5CFFE1",
+      "lightColor": "#00A88A",
+      "fileExtensions": ["vnt"]
+    }
+  ],
+  "editor.tokenColorCustomizations": {
+    "textMateRules": [
+      {
+        "scope": ["storage.type.vantascript"],
+        "settings": { "foreground": "#569CD6" }
+      },
+      {
+        "scope": ["keyword.control.vantascript"],
+        "settings": { "foreground": "#C586C0" }
+      },
+      {
+        "scope": ["entity.name.type.vantascript"],
+        "settings": { "foreground": "#4EC9B0" }
+      },
+      {
+        "scope": [
+          "entity.name.function.vantascript",
+          "support.function.builtin.vantascript"
+        ],
+        "settings": { "foreground": "#DCDCAA" }
+      },
+      {
+        "scope": [
+          "keyword.operator.comparison.vantascript",
+          "keyword.operator.assignment.vantascript",
+          "keyword.operator.arithmetic.vantascript",
+          "keyword.operator.type.annotation.vantascript",
+          "keyword.operator.arrow.vantascript",
+          "keyword.operator.optional.vantascript",
+          "keyword.operator.variadic.vantascript"
+        ],
+        "settings": { "foreground": "#D4D4D4" }
+      },
+      {
+        "scope": [
+          "variable.other.readwrite.vantascript",
+          "variable.other.constant.vantascript"
+        ],
+        "settings": { "foreground": "#9CDCFE" }
+      },
+      {
+        "scope": ["constant.numeric.integer.vantascript"],
+        "settings": { "foreground": "#B5CEA8" }
+      },
+      {
+        "scope": ["constant.language.boolean.vantascript"],
+        "settings": { "foreground": "#569CD6" }
+      },
+      {
+        "scope": ["string.quoted.double.vantascript"],
+        "settings": { "foreground": "#CE9178" }
+      },
+      {
+        "scope": ["comment.line.number-sign.vantascript"],
+        "settings": { "foreground": "#6A9955" }
+      }
+    ]
+  }
+}

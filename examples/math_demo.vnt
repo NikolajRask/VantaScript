@@ -1,0 +1,11 @@
+import math from "math"
+
+print("pi =", math.PI)
+print("e  =", math.E)
+print("sin(pi/2) =", math.sin(math.PI / 2))
+print("sqrt(2) =", math.sqrt(2))
+print("2^10 =", math.pow(2, 10))
+print("gcd(48, 18) =", math.gcd(48, 18))
+print("factorial(6) =", math.factorial(6))
+print("degrees(pi) =", math.degrees(math.PI))
+print("clamp(15, 0, 10) =", math.clamp(15, 0, 10))

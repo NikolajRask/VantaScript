@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Builtins — VantaScript</title>
+  <meta name="description" content="Reference for print, range, len, str, int, float, type, read, input, eval, string methods, and the random / math / time stdlibs." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/main.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="index.html"><span class="brand-mark">V</span> VantaScript</a>
+    <nav class="header-nav" aria-label="Primary">
+      <a href="getting-started.html">Get started</a>
+      <a href="guide/index.html">Language</a>
+      <a href="builtins.html">Builtins</a>
+      <a href="examples.html">Examples</a>
+    </nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="docs-sidebar">Menu</button>
+  </header>
+  <div class="docs-shell">
+    <aside class="sidebar" id="docs-sidebar" aria-label="Documentation">
+      <div class="sidebar-label">Start</div>
+      <a href="getting-started.html">Getting started</a>
+      <a href="cli.html">CLI</a>
+      <div class="sidebar-label">Language guide</div>
+      <a href="guide/index.html">Overview</a>
+      <a href="guide/variables.html">Variables</a>
+      <a href="guide/types-and-values.html">Types & values</a>
+      <a href="guide/objects.html">Objects & interfaces</a>
+      <a href="guide/operators.html">Operators</a>
+      <a href="guide/control-flow.html">Control flow</a>
+      <a href="guide/functions.html">Functions</a>
+      <a href="guide/modules.html">Modules</a>
+      <div class="sidebar-label">Reference</div>
+      <a href="builtins.html" aria-current="page">Builtins</a>
+      <a href="examples.html">Examples</a>
+    </aside>
+    <main class="doc-main">
+      <article class="doc-article">
+
+        <h1>Builtins</h1>
+        <p class="lead">Global builtins are always available and cannot be redefined. Signature catalog: <code>stdlib/builtins.vnt</code>. String and array methods are intrinsic on those values (see <a href="guide/types-and-values.html">Types &amp; values</a>).</p>
+
+        <table>
+          <thead><tr><th>Builtin</th><th>Signature</th><th>Behavior</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><code>print</code></td>
+              <td><code>print(args*)</code></td>
+              <td>Space-join values, print a newline; returns <code>null</code>.</td>
+            </tr>
+            <tr>
+              <td><code>range</code></td>
+              <td><code>range(n)</code> / <code>range(start, end)</code></td>
+              <td><code>range(3)</code> → <code>[0, 1, 2]</code>; <code>range(2, 5)</code> → <code>[2, 3, 4]</code>.</td>
+            </tr>
+            <tr>
+              <td><code>len</code></td>
+              <td><code>len(value) -&gt; int</code></td>
+              <td>Length of an array or tuple, or character count of a string.</td>
+            </tr>
+            <tr>
+              <td><code>str</code></td>
+              <td><code>str(value) -&gt; string</code></td>
+              <td>Display string (<code>True</code>/<code>False</code>, arrays, tuples, …).</td>
+            </tr>
+            <tr>
+              <td><code>int</code></td>
+              <td><code>int(value) -&gt; int</code></td>
+              <td>Int passthrough; truncates floats; <code>True</code>→1 / <code>False</code>→0; parse a string.</td>
+            </tr>
+            <tr>
+              <td><code>float</code></td>
+              <td><code>float(value) -&gt; float</code></td>
+              <td>Float passthrough; coerce int/bool; parse a numeric string.</td>
+            </tr>
+            <tr>
+              <td><code>type</code></td>
+              <td><code>type(value) -&gt; string</code></td>
+              <td>Type name such as <code>"int"</code>, <code>"float"</code>, <code>"string"</code>, <code>"int[]"</code>, <code>"module"</code>.</td>
+            </tr>
+            <tr>
+              <td><code>read</code></td>
+              <td><code>read(path) -&gt; string</code></td>
+              <td>Read a file as text. Paths are relative to the current <code>.vnt</code> file.</td>
+            </tr>
+            <tr>
+              <td><code>input</code></td>
+              <td><code>input()</code> / <code>input(prompt)</code></td>
+              <td>Write an optional string prompt (no newline), read one line from stdin, return it without the trailing newline.</td>
+            </tr>
+            <tr>
+              <td><code>eval</code></td>
+              <td><code>eval(code) -&gt; any</code></td>
+              <td>Parse and run a VantaScript string in the current environment; returns the last expression value (or <code>null</code>).</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h2>Examples</h2>
+        <pre class="vnt"><code>print("hi", 1)
+print(range(3))
+print(len([1, 2]), len("hi"))
+print(str(42))
+print(int("7"), int(3.9), int(True))
+print(float(3), float("2.5"))
+print(type(1.5))
+var age: string = input("What is your age? ")
+print(age)
+print(eval("1 + 2 * 3"))
+var x = 10
+eval("x = x + 1")
+print(x)</code></pre>
+
+        <h2>Signature declarations</h2>
+        <p>For docs and editors you can write signature-only lines (no body). The runtime ignores them as definitions:</p>
+        <pre class="vnt"><code>builtin range(n: int) -&gt; int[]
+builtin len(value) -&gt; int
+builtin float(value) -&gt; float</code></pre>
+
+        <h2>Random stdlib</h2>
+        <p>Native module — no local file needed. Catalog: <code>stdlib/random.vnt</code>.</p>
+        <pre class="vnt"><code>import random from "random"
+
+random.seed(42)
+print(random.int(1, 10))    # inclusive
+print(random.int(5))        # [0, 5)
+print(random.bool())
+print(random.choice([1, 2, 3]))
+print(random.pick([1, 2, 3]))
+print(random.shuffle([1, 2, 3]))
+print(random.sample([1, 2, 3, 4], 2))
+print(random.bytes(4))
+print(random.index(10))
+print(random.chance(50))
+print(random.sign())
+print(random.fill(5, 0, 9))</code></pre>
+
+        <h2>Math stdlib</h2>
+        <p>Native module — no local file needed. Catalog: <code>stdlib/math.vnt</code>.</p>
+        <pre class="vnt"><code>import math from "math"
+
+print(math.PI, math.E, math.TAU, math.PHI)
+print(math.sin(math.PI / 2))
+print(math.sqrt(2), math.SQRT2)
+print(math.pow(2, 10))
+print(math.gcd(48, 18))
+print(math.factorial(6))
+print(math.clamp(15, 0, 10))
+print(math.isnan(math.NAN), math.isinf(math.INF))</code></pre>
+        <p>Constants: <code>PI</code>/<code>pi</code>, <code>E</code>/<code>e</code>, <code>TAU</code>/<code>tau</code>, <code>INF</code>/<code>inf</code>, <code>NAN</code>/<code>nan</code>, <code>PHI</code>/<code>phi</code>, <code>SQRT2</code>, <code>SQRT1_2</code>, <code>LN2</code>, <code>LN10</code>, <code>LOG2E</code>, <code>LOG10E</code>, <code>FRAC_PI_2</code>, <code>FRAC_PI_3</code>, <code>FRAC_PI_4</code>, <code>FRAC_1_PI</code>. Functions cover trig, logs, roots, rounding, classification, and integer helpers (<code>gcd</code>, <code>lcm</code>, <code>factorial</code>, <code>isqrt</code>, <code>comb</code>, <code>perm</code>).</p>
+
+        <h2>Time stdlib</h2>
+        <p>Native module — local wall clock and date parts (no timezones). Catalog: <code>stdlib/time.vnt</code>.</p>
+        <pre class="vnt"><code>import time from "time"
+
+print(time.now())
+print(time.format())
+print(time.year(), time.month(), time.day())
+time.sleep(0.1)
+print(time.monotonic())
+var parts = time.local()
+print(parts.hour, parts.minute)</code></pre>
+        <p>Also: <code>time.time</code> (alias of <code>now</code>), <code>perf_counter</code> (alias of <code>monotonic</code>), <code>format</code>/<code>parse</code>, and part helpers <code>hour</code>/<code>minute</code>/<code>second</code>/<code>weekday</code>/<code>yday</code>.</p>
+
+      </article>
+  <nav class="doc-pager" aria-label="Page">
+    <a class="prev" href="guide/modules.html">
+      <span class="label">Previous</span>
+      <span class="title">Modules</span>
+    </a>
+    <a class="next" href="examples.html">
+      <span class="label">Next</span>
+      <span class="title">Examples</span>
+    </a>
+  </nav>
+    </main>
+  </div>
+  <script src="assets/js/main.js"></script>
+</body>
+</html>

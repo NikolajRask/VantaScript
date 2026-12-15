@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Functions — VantaScript</title>
+  <meta name="description" content="Define functions with typed, optional, and variadic parameters." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/main.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="../index.html"><span class="brand-mark">V</span> VantaScript</a>
+    <nav class="header-nav" aria-label="Primary">
+      <a href="../getting-started.html">Get started</a>
+      <a href="../guide/index.html">Language</a>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="docs-sidebar">Menu</button>
+  </header>
+  <div class="docs-shell">
+    <aside class="sidebar" id="docs-sidebar" aria-label="Documentation">
+      <div class="sidebar-label">Start</div>
+      <a href="../getting-started.html">Getting started</a>
+      <a href="../cli.html">CLI</a>
+      <div class="sidebar-label">Language guide</div>
+      <a href="../guide/index.html">Overview</a>
+      <a href="../guide/variables.html">Variables</a>
+      <a href="../guide/types-and-values.html">Types & values</a>
+      <a href="../guide/objects.html">Objects & interfaces</a>
+      <a href="../guide/operators.html">Operators</a>
+      <a href="../guide/control-flow.html">Control flow</a>
+      <a href="../guide/functions.html" aria-current="page">Functions</a>
+      <a href="../guide/modules.html">Modules</a>
+      <div class="sidebar-label">Reference</div>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </aside>
+    <main class="doc-main">
+      <article class="doc-article">
+
+        <h1>Functions</h1>
+        <p class="lead">Functions are named with <code>func</code>. They are not first-class values — call them by name (or as a module field).</p>
+
+        <h2>Basics</h2>
+        <pre class="vnt"><code>func test() {
+  print("hi")
+}
+
+test()</code></pre>
+
+        <h2>Parameters</h2>
+        <p>Parameters may be typed, optional (<code>?</code>), or variadic (<code>*</code>):</p>
+        <pre class="vnt"><code>func greet(name: string, title?: string) -&gt; string {
+  if title == null {
+    return name
+  }
+  return title
+}
+
+func show(args*) {
+  print(args[0])
+}</code></pre>
+        <ul>
+          <li>Missing optional args become <code>null</code>.</li>
+          <li>Variadic args are collected into an array.</li>
+          <li>Return types use <code>-&gt; type</code> and are checked at runtime.</li>
+        </ul>
+
+        <h2>Return</h2>
+        <pre class="vnt"><code>func greet(name) {
+  if name == "" {
+    return "anonymous"
+  }
+  return name
+}</code></pre>
+        <p><code>return</code> with no value yields <code>null</code>. Top-level <code>return</code> is an error.</p>
+
+        <h2>Builtins</h2>
+        <p>You cannot redefine or import under the names <code>print</code>, <code>range</code>, <code>len</code>, <code>str</code>, <code>int</code>, <code>float</code>, <code>type</code>, <code>read</code>, or <code>input</code>. See <a href="../builtins.html">Builtins</a>.</p>
+
+      </article>
+  <nav class="doc-pager" aria-label="Page">
+    <a class="prev" href="../guide/control-flow.html">
+      <span class="label">Previous</span>
+      <span class="title">Control flow</span>
+    </a>
+    <a class="next" href="../guide/modules.html">
+      <span class="label">Next</span>
+      <span class="title">Modules</span>
+    </a>
+  </nav>
+    </main>
+  </div>
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>

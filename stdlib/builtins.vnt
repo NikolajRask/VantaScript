@@ -1,0 +1,15 @@
+# Built-in functions available in VantaScript (signatures for docs / editor).
+# Implemented by the runtime — these lines do not define bodies.
+
+builtin print(args*)
+builtin range(n: int) -> int[]
+builtin range(start: int, end: int) -> int[]
+builtin len(value) -> int
+builtin str(value) -> string
+builtin int(value) -> int
+builtin float(value) -> float
+builtin type(value) -> string
+builtin read(path: string) -> string
+builtin input() -> string
+builtin input(prompt: string) -> string
+builtin eval(code: string)

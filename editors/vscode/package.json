@@ -1,0 +1,59 @@
+{
+  "name": "vantascript",
+  "displayName": "VantaScript",
+  "description": "Syntax highlighting, IntelliSense for math/random/time, and icons for VantaScript (.vnt)",
+  "version": "0.6.1",
+  "publisher": "vantascript",
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Themes",
+    "Snippets"
+  ],
+  "activationEvents": [
+    "onLanguage:vantascript"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "vantascript",
+        "aliases": [
+          "VantaScript",
+          "Vanta",
+          "vnt"
+        ],
+        "extensions": [
+          ".vnt"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/vanta-light.svg",
+          "dark": "./icons/vanta.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "vantascript",
+        "scopeName": "source.vantascript",
+        "path": "./syntaxes/vantascript.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "vantascript",
+        "path": "./snippets/vantascript.json"
+      }
+    ],
+    "iconThemes": [
+      {
+        "id": "vantascript-icons",
+        "label": "VantaScript Icons",
+        "path": "./file-icons/vantascript-icon-theme.json"
+      }
+    ]
+  }
+}

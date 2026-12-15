@@ -1,0 +1,30 @@
+import test from "test"
+
+# Hard checks: first failure aborts the program.
+test.assert(test.eq(1 + 1, 2))
+test.assert(test.neq(1, 2))
+test.assert(test.is_true(True))
+test.assert(test.is_false(False))
+test.assert(test.is_null(null))
+test.assert(test.near(0.1 + 0.2, 0.3, 0.0001))
+test.assert(test.contains("hello", "ell"))
+test.assert(test.contains([1, 2, 3], 2))
+test.assert(test.type_is(42, "int"))
+
+print("hard checks passed")
+
+# Soft checks: inspect the result yourself and keep going.
+var soft_ok = test.eq([1, { a: 2 }], [1, { a: 2 }])
+var soft_fail = test.eq(1, 2)
+
+if soft_ok.ok {
+    print("soft ok:", soft_ok.message)
+} else {
+    print("soft unexpected fail:", soft_ok.message)
+}
+
+if soft_fail.ok == False {
+    print("soft expected fail:", soft_fail.message)
+}
+
+print("done")

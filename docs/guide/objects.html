@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Objects & interfaces — VantaScript</title>
+  <meta name="description" content="Object literals, interface and interface free, member assignment." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/main.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="../index.html"><span class="brand-mark">V</span> VantaScript</a>
+    <nav class="header-nav" aria-label="Primary">
+      <a href="../getting-started.html">Get started</a>
+      <a href="../guide/index.html">Language</a>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="docs-sidebar">Menu</button>
+  </header>
+  <div class="docs-shell">
+    <aside class="sidebar" id="docs-sidebar" aria-label="Documentation">
+      <div class="sidebar-label">Start</div>
+      <a href="../getting-started.html">Getting started</a>
+      <a href="../cli.html">CLI</a>
+      <div class="sidebar-label">Language guide</div>
+      <a href="../guide/index.html">Overview</a>
+      <a href="../guide/variables.html">Variables</a>
+      <a href="../guide/types-and-values.html">Types & values</a>
+      <a href="../guide/objects.html" aria-current="page">Objects & interfaces</a>
+      <a href="../guide/operators.html">Operators</a>
+      <a href="../guide/control-flow.html">Control flow</a>
+      <a href="../guide/functions.html">Functions</a>
+      <a href="../guide/modules.html">Modules</a>
+      <div class="sidebar-label">Reference</div>
+      <a href="../builtins.html">Builtins</a>
+      <a href="../examples.html">Examples</a>
+    </aside>
+    <main class="doc-main">
+      <article class="doc-article">
+
+        <h1>Objects &amp; interfaces</h1>
+        <p class="lead">Objects are maps of named fields. Interfaces describe required shapes; <code>free</code> allows additional fields.</p>
+
+        <h2>Object literals</h2>
+        <pre class="vnt"><code>var o = {
+  name: "Vanta",
+  count: 3,
+}
+
+print(o.name)
+o.count += 1</code></pre>
+        <p>Keys are identifiers. Trailing commas are allowed. Untyped objects are free-form: any field can be added later.</p>
+
+        <h2>Interfaces</h2>
+        <pre class="vnt"><code>interface Point {
+  x: int
+  y: int
+}
+
+var p: Point = {
+  x: 1,
+  y: 2
+}
+
+p.x = 10</code></pre>
+        <p>Fields are newline-separated; a trailing <code>;</code> after each field is optional. Every declared field must be present and match its type. Sealed interfaces (no <code>free</code>) reject unknown fields on create and on assignment.</p>
+
+        <h2>Free interfaces</h2>
+        <pre class="vnt"><code>interface free Test {
+  x: string
+  y: int[]
+  t: any
+}
+
+var x: Test = {
+  x: "test",
+  y: [1, 2, 3],
+  t: 10
+}
+
+x.h = 10   # OK — Test is free
+print(x.h)</code></pre>
+        <p><code>any</code> accepts any value. Extra fields on a free interface are unrestricted. Declared field writes are still type-checked.</p>
+
+        <h2>Errors</h2>
+        <ul>
+          <li>Missing required field → runtime error</li>
+          <li>Wrong field type → runtime error</li>
+          <li>Sealed + extra field (create or <code>obj.extra = …</code>) → runtime error</li>
+        </ul>
+        <div class="note">Interfaces are file-local in v1 — they cannot be imported or exported yet. See <code>examples/objects.vnt</code>.</div>
+
+      </article>
+  <nav class="doc-pager" aria-label="Page">
+    <a class="prev" href="../guide/types-and-values.html">
+      <span class="label">Previous</span>
+      <span class="title">Types & values</span>
+    </a>
+    <a class="next" href="../guide/operators.html">
+      <span class="label">Next</span>
+      <span class="title">Operators</span>
+    </a>
+  </nav>
+    </main>
+  </div>
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+# Native stdlib module `gui` (implemented by the runtime).
+# Import:
+#   import gui from "gui"
+#   import * from "gui" as gui
+#
+# Immediate-mode window UI. Typical loop:
+#   var win = gui.window({ title: "Vanta", width: 640, height: 400 })
+#   while gui.is_open(win) {
+#     gui.frame(win)
+#     gui.clear(win, 0x1a1a2e)
+#     # draw / widgets ...
+#     gui.present(win)
+#   }
+#   gui.close(win)
+#
+# Window handle: object { id: int } (also accepts bare int id).
+# Colors: 0xRRGGBB int or "#RRGGBB" string.
+#
+# Window:
+# gui.window() -> object
+# gui.window(options: object) -> object
+#   options: title: string, width: int, height: int
+# gui.is_open(win) -> bool
+# gui.close(win) -> null
+# gui.size(win) -> object   # { width, height }
+#
+# Frame:
+# gui.frame(win) -> null    # poll input / begin frame
+# gui.present(win) -> null  # flush framebuffer to the OS window
+#
+# Drawing:
+# gui.clear(win, color) -> null
+# gui.pixel(win, x, y, color) -> null
+# gui.fill_rect(win, x, y, w, h, color) -> null
+# gui.stroke_rect(win, x, y, w, h, color) -> null
+# gui.line(win, x0, y0, x1, y1, color) -> null
+# gui.fill_circle(win, cx, cy, radius, color) -> null
+# gui.text(win, x, y, text, color) -> null
+# gui.text(win, x, y, text, color, scale) -> null  # scale >= 1 (pixel scale of 8x8 font)
+#
+# Input:
+# gui.mouse(win) -> object  # { x, y, left, right, clicked }
+#   clicked: true on the frame the left button was pressed
+# gui.key_down(win, name: string) -> bool
+#   keys: a–z, 0–9, space, enter, escape, left/right/up/down, tab,
+#         backspace, shift/ctrl/alt (and left_/right_ variants)
+#
+# Widgets (immediate-mode; call every frame):
+# gui.button(win, label, x, y, w, h) -> bool   # true on click
+# gui.label(win, text, x, y) -> null
+# gui.label(win, text, x, y, color) -> null
+# gui.checkbox(win, id, label, x, y, checked) -> bool  # returns new checked
+# gui.slider(win, id, x, y, w, value, min, max) -> float  # returns new value
