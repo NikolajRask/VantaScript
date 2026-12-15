@@ -1,6 +1,6 @@
 use crate::ast::{
-    AssignOp, AssignTarget, BinaryOp, ExportStarKind, Expr, ImportKind, Param, Program, Stmt,
-    TypeExpr,
+    AssignOp, AssignTarget, BinaryOp, CasePattern, ExportStarKind, Expr, ImportKind, MatchArm,
+    Param, Program, Stmt, TryCatch, TypeExpr,
 };
 use crate::error::{Result, VantaError};
 use crate::lexer::Lexer;
@@ -25,7 +25,16 @@ pub enum Value {
         interface_name: Option<String>,
     },
     Module(String),
+    Function(Rc<FunctionObject>),
     Null,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FunctionObject {
+    pub name: String,
+    pub params: Vec<Param>,
+    pub return_type: Option<TypeExpr>,
+    pub body: Vec<Stmt>,
 }
 
 #[derive(Debug, Clone)]
@@ -69,6 +78,7 @@ impl Value {
                 format!("{{{inner}}}")
             }
             Value::Module(path) => format!("<module {path}>"),
+            Value::Function(f) => format!("<function {}>", f.name),
             Value::Null => "null".to_string(),
         }
     }
@@ -107,6 +117,7 @@ impl Value {
                 }
             }
             Value::Module(_) => "module".to_string(),
+            Value::Function(_) => "function".to_string(),
             Value::Null => "null".to_string(),
         }
     }
@@ -127,13 +138,6 @@ impl Value {
 struct Binding {
     value: Value,
     mutable: bool,
-}
-
-#[derive(Debug, Clone)]
-struct Function {
-    params: Vec<Param>,
-    return_type: Option<TypeExpr>,
-    body: Vec<Stmt>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,11 +165,15 @@ enum NativeModule {
     Gui,
     Chess,
     Graph,
+    Rest,
+    Sqlite,
+    Fs,
+    Stats,
 }
 
 #[derive(Debug, Clone)]
 struct ModuleData {
-    functions: HashMap<String, Function>,
+    functions: HashMap<String, Rc<FunctionObject>>,
     globals: HashMap<String, Binding>,
     export_filter: ExportFilter,
     explicit_exports: HashSet<String>,
@@ -294,6 +302,50 @@ impl ModuleData {
             native: Some(NativeModule::Graph),
         }
     }
+
+    fn native_rest() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_rest::rest_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Rest),
+        }
+    }
+
+    fn native_sqlite() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_sqlite::sqlite_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Sqlite),
+        }
+    }
+
+    fn native_fs() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_fs::fs_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Fs),
+        }
+    }
+
+    fn native_stats() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_stats::stats_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Stats),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -314,7 +366,7 @@ type ExecResult = std::result::Result<Flow, VantaError>;
 pub struct Interpreter<W: Write> {
     out: Rc<RefCell<W>>,
     input: Rc<RefCell<Box<dyn BufRead>>>,
-    functions: HashMap<String, Function>,
+    functions: HashMap<String, Rc<FunctionObject>>,
     globals: HashMap<String, Binding>,
     locals: HashMap<String, Binding>,
     interfaces: HashMap<String, InterfaceDef>,
@@ -356,7 +408,7 @@ impl<W: Write> Interpreter<W> {
     pub fn with_io_and_path<R: BufRead + 'static>(out: W, input: R, file_path: PathBuf) -> Self {
         let file_path = file_path.canonicalize().unwrap_or(file_path);
         let module_key = module_key_for(&file_path);
-        Self {
+        let mut interp = Self {
             out: Rc::new(RefCell::new(out)),
             input: Rc::new(RefCell::new(Box::new(input) as Box<dyn BufRead>)),
             functions: HashMap::new(),
@@ -371,7 +423,20 @@ impl<W: Write> Interpreter<W> {
             modules: Rc::new(RefCell::new(ModuleCache::default())),
             export_filter: ExportFilter::None,
             explicit_exports: HashSet::new(),
-        }
+        };
+        // Entry script — same idiom as Python's `if __name__ == "__main__"`.
+        interp.set_name("__main__");
+        interp
+    }
+
+    fn set_name(&mut self, name: &str) {
+        self.globals.insert(
+            "__name__".to_string(),
+            Binding {
+                value: Value::String(name.to_string()),
+                mutable: false,
+            },
+        );
     }
 
     pub fn interpret(&mut self, program: &Program) -> Result<()> {
@@ -467,7 +532,7 @@ impl<W: Write> Interpreter<W> {
                 }
                 if matches!(
                     name.as_str(),
-                    "string" | "int" | "float" | "number" | "bool" | "null" | "any"
+                    "string" | "int" | "float" | "number" | "bool" | "null" | "any" | "function"
                 ) {
                     return Err(VantaError::new(
                         format!("cannot redefine builtin type `{name}` as interface"),
@@ -501,6 +566,13 @@ impl<W: Write> Interpreter<W> {
                 elifs,
                 else_body,
             } => self.exec_if(condition, then_body, elifs, else_body.as_ref()),
+            Stmt::Match {
+                first,
+                scrutinees,
+                arms,
+                default_body,
+            } => self.exec_match(*first, scrutinees, arms, default_body.as_ref()),
+            Stmt::Try { body, catch } => self.exec_try(body, catch.as_ref()),
             Stmt::Break => {
                 if self.loop_depth == 0 {
                     return Err(VantaError::new("`break` outside of loop", 1, 1));
@@ -523,6 +595,10 @@ impl<W: Write> Interpreter<W> {
                 };
                 Ok(Flow::Return(returned))
             }
+            Stmt::Throw(expr) => {
+                let value = self.eval_expr(expr)?;
+                Err(value_to_error(&value))
+            }
             Stmt::Func {
                 name,
                 params,
@@ -537,14 +613,13 @@ impl<W: Write> Interpreter<W> {
                         1,
                     ));
                 }
-                self.functions.insert(
-                    name.clone(),
-                    Function {
-                        params: params.clone(),
-                        return_type: return_type.clone(),
-                        body: body.clone(),
-                    },
-                );
+                let function = Rc::new(FunctionObject {
+                    name: name.clone(),
+                    params: params.clone(),
+                    return_type: return_type.clone(),
+                    body: body.clone(),
+                });
+                self.functions.insert(name.clone(), function);
                 if *exported {
                     self.explicit_exports.insert(name.clone());
                 }
@@ -690,6 +765,231 @@ impl<W: Write> Interpreter<W> {
         Ok(Flow::None)
     }
 
+    fn exec_try(&mut self, body: &[Stmt], catch: Option<&TryCatch>) -> ExecResult {
+        match self.exec_block(body) {
+            Ok(flow) => Ok(flow),
+            Err(err) => {
+                let Some(catch) = catch else {
+                    return Ok(Flow::None);
+                };
+
+                if let Some(name) = &catch.name {
+                    let mut fields = HashMap::new();
+                    fields.insert("message".to_string(), Value::String(err.message.clone()));
+                    fields.insert("code".to_string(), Value::String(err.code.clone()));
+                    let error_value = Value::Object {
+                        fields,
+                        interface_name: None,
+                    };
+
+                    let saved = self.save_bindings(std::iter::once(name));
+                    self.declare(name.clone(), error_value, true)?;
+                    let flow = self.exec_block(&catch.body);
+                    self.restore_bindings(saved);
+                    flow
+                } else {
+                    self.exec_block(&catch.body)
+                }
+            }
+        }
+    }
+
+    fn exec_match(
+        &mut self,
+        first: bool,
+        scrutinees: &[Expr],
+        arms: &[MatchArm],
+        default_body: Option<&Vec<Stmt>>,
+    ) -> ExecResult {
+        let mut values = Vec::with_capacity(scrutinees.len());
+        for expr in scrutinees {
+            values.push(self.eval_expr(expr)?);
+        }
+
+        let mut matched_any = false;
+        for arm in arms {
+            let mut captures = HashMap::new();
+            if !self.pattern_matches(&arm.pattern, &values, &mut captures)? {
+                continue;
+            }
+            matched_any = true;
+
+            let saved = self.save_bindings(captures.keys());
+            for (name, value) in captures {
+                self.declare(name, value, true)?;
+            }
+
+            let flow = self.exec_block(&arm.body)?;
+            self.restore_bindings(saved);
+
+            match flow {
+                Flow::None => {}
+                other => return Ok(other),
+            }
+            if first {
+                break;
+            }
+        }
+
+        if !matched_any {
+            if let Some(body) = default_body {
+                return self.exec_block(body);
+            }
+        }
+        Ok(Flow::None)
+    }
+
+    fn save_bindings<'a>(
+        &self,
+        names: impl Iterator<Item = &'a String>,
+    ) -> Vec<(String, Option<Binding>)> {
+        let mut saved = Vec::new();
+        for name in names {
+            let previous = if self.function_depth > 0 {
+                self.locals.get(name).cloned()
+            } else {
+                self.globals.get(name).cloned()
+            };
+            saved.push((name.clone(), previous));
+        }
+        saved
+    }
+
+    fn restore_bindings(&mut self, saved: Vec<(String, Option<Binding>)>) {
+        for (name, previous) in saved {
+            let map = if self.function_depth > 0 {
+                &mut self.locals
+            } else {
+                &mut self.globals
+            };
+            match previous {
+                Some(binding) => {
+                    map.insert(name, binding);
+                }
+                None => {
+                    map.remove(&name);
+                }
+            }
+        }
+    }
+
+    fn pattern_matches(
+        &mut self,
+        pattern: &CasePattern,
+        values: &[Value],
+        captures: &mut HashMap<String, Value>,
+    ) -> Result<bool> {
+        match pattern {
+            CasePattern::Value(expr) => {
+                if values.len() != 1 {
+                    return Ok(false);
+                }
+                let expected = self.eval_expr(expr)?;
+                Ok(values_equal(&values[0], &expected))
+            }
+            CasePattern::Wildcard => Ok(values.len() == 1),
+            CasePattern::Capture(name) => {
+                if values.len() != 1 {
+                    return Ok(false);
+                }
+                captures.insert(name.clone(), values[0].clone());
+                Ok(true)
+            }
+            CasePattern::Tuple { elements, soft } => {
+                if elements.len() != values.len() {
+                    return Ok(false);
+                }
+                if *soft {
+                    let mut any_concrete_hit = false;
+                    for (element, value) in elements.iter().zip(values.iter()) {
+                        match element {
+                            CasePattern::Value(expr) => {
+                                let expected = self.eval_expr(expr)?;
+                                if values_equal(value, &expected) {
+                                    any_concrete_hit = true;
+                                }
+                            }
+                            CasePattern::Capture(name) => {
+                                captures.insert(name.clone(), value.clone());
+                            }
+                            CasePattern::Wildcard => {}
+                            other => {
+                                // Nested aggregates/tuples inside soft slots: treat as concrete if they match.
+                                let mut nested = HashMap::new();
+                                if self.pattern_matches(
+                                    other,
+                                    std::slice::from_ref(value),
+                                    &mut nested,
+                                )? {
+                                    any_concrete_hit = true;
+                                    captures.extend(nested);
+                                }
+                            }
+                        }
+                    }
+                    Ok(any_concrete_hit)
+                } else {
+                    for (element, value) in elements.iter().zip(values.iter()) {
+                        let mut nested = HashMap::new();
+                        if !self.pattern_matches(element, std::slice::from_ref(value), &mut nested)?
+                        {
+                            return Ok(false);
+                        }
+                        for (name, captured) in nested {
+                            captures.insert(name, captured);
+                        }
+                    }
+                    Ok(true)
+                }
+            }
+            CasePattern::Sum(expr) => self.match_numeric_aggregate(values, expr, true),
+            CasePattern::Multiply(expr) => self.match_numeric_aggregate(values, expr, false),
+        }
+    }
+
+    fn match_numeric_aggregate(
+        &mut self,
+        values: &[Value],
+        target_expr: &Expr,
+        sum: bool,
+    ) -> Result<bool> {
+        if values.is_empty() {
+            return Ok(false);
+        }
+        let mut acc = if sum { 0.0 } else { 1.0 };
+        let mut used_float = false;
+        for value in values {
+            match value {
+                Value::Number(n) => {
+                    if sum {
+                        acc += *n as f64;
+                    } else {
+                        acc *= *n as f64;
+                    }
+                }
+                Value::Float(n) => {
+                    used_float = true;
+                    if sum {
+                        acc += *n;
+                    } else {
+                        acc *= *n;
+                    }
+                }
+                _ => return Ok(false),
+            }
+        }
+
+        let target = self.eval_expr(target_expr)?;
+        let result = if used_float || matches!(&target, Value::Float(_)) {
+            Value::Float(acc)
+        } else if acc.fract() == 0.0 && acc >= i64::MIN as f64 && acc <= i64::MAX as f64 {
+            Value::Number(acc as i64)
+        } else {
+            Value::Float(acc)
+        };
+        Ok(values_equal(&result, &target))
+    }
+
     fn collect_iterable(&self, value: Value) -> Result<Vec<Value>> {
         match value {
             Value::Array(items) | Value::Tuple(items) => Ok(items),
@@ -754,7 +1054,7 @@ impl<W: Write> Interpreter<W> {
             TypeExpr::Named(type_name)
                 if !matches!(
                     type_name.as_str(),
-                    "string" | "int" | "float" | "number" | "bool" | "null" | "any"
+                    "string" | "int" | "float" | "number" | "bool" | "null" | "any" | "function"
                 ) && !self.interfaces.contains_key(type_name) =>
             {
                 Err(VantaError::new(
@@ -850,6 +1150,7 @@ impl<W: Write> Interpreter<W> {
             (TypeExpr::Named(name), Value::Float(_)) if name == "float" || name == "number" => true,
             (TypeExpr::Named(name), Value::Bool(_)) if name == "bool" => true,
             (TypeExpr::Named(name), Value::Null) if name == "null" => true,
+            (TypeExpr::Named(name), Value::Function(_)) if name == "function" => true,
             (TypeExpr::Named(name), value) if self.interfaces.contains_key(name) => {
                 self.object_matches_interface(name, value).is_ok()
             }
@@ -1131,10 +1432,19 @@ impl<W: Write> Interpreter<W> {
                 let value = self.eval_expr(inner)?;
                 Ok(Value::Bool(!value.as_bool()?))
             }
-            Expr::Identifier(name) => self
-                .lookup(name)
-                .cloned()
-                .ok_or_else(|| VantaError::new(format!("undefined variable `{name}`"), 1, 1)),
+            Expr::Identifier(name) => {
+                if let Some(value) = self.lookup(name) {
+                    return Ok(value.clone());
+                }
+                if let Some(function) = self.functions.get(name) {
+                    return Ok(Value::Function(Rc::clone(function)));
+                }
+                Err(VantaError::new(
+                    format!("undefined variable `{name}`"),
+                    1,
+                    1,
+                ))
+            }
             Expr::Array(elements) => {
                 let mut values = Vec::with_capacity(elements.len());
                 for element in elements {
@@ -1207,6 +1517,12 @@ impl<W: Write> Interpreter<W> {
                 }
             }
             Expr::Call { callee, args } => self.eval_call(callee, args),
+            Expr::Lambda { params, body } => Ok(Value::Function(Rc::new(FunctionObject {
+                name: "<lambda>".to_string(),
+                params: params.clone(),
+                return_type: None,
+                body: body.clone(),
+            }))),
         }
     }
 
@@ -1226,9 +1542,11 @@ impl<W: Write> Interpreter<W> {
                         1,
                     ));
                 }
-                if module.functions.contains_key(field)
-                    || matches!(module.native, Some(NativeModule::Random))
-                        && crate::stdlib_random::RANDOM_EXPORTS.contains(&field)
+                if let Some(function) = module.functions.get(field) {
+                    return Ok(Value::Function(Rc::clone(function)));
+                }
+                if matches!(module.native, Some(NativeModule::Random))
+                    && crate::stdlib_random::RANDOM_EXPORTS.contains(&field)
                     || matches!(module.native, Some(NativeModule::Math))
                         && crate::stdlib_math::is_math_function(field)
                     || matches!(module.native, Some(NativeModule::Time))
@@ -1245,6 +1563,14 @@ impl<W: Write> Interpreter<W> {
                         && crate::stdlib_chess::is_chess_function(field)
                     || matches!(module.native, Some(NativeModule::Graph))
                         && crate::stdlib_graph::is_graph_function(field)
+                    || matches!(module.native, Some(NativeModule::Rest))
+                        && crate::stdlib_rest::is_rest_function(field)
+                    || matches!(module.native, Some(NativeModule::Sqlite))
+                        && crate::stdlib_sqlite::is_sqlite_function(field)
+                    || matches!(module.native, Some(NativeModule::Fs))
+                        && crate::stdlib_fs::is_fs_function(field)
+                    || matches!(module.native, Some(NativeModule::Stats))
+                        && crate::stdlib_stats::is_stats_function(field)
                 {
                     return Err(VantaError::new(
                         format!("`{field}` is a function; call it with `()`"),
@@ -1292,6 +1618,21 @@ impl<W: Write> Interpreter<W> {
                         }
                         crate::stdlib_array::call_array_method(&items, field, &values)
                     }
+                    Value::Object { fields, .. } => {
+                        let Some(Value::Function(function)) = fields.get(field) else {
+                            return Err(VantaError::new(
+                                format!("cannot call member on `object`"),
+                                1,
+                                1,
+                            ));
+                        };
+                        let function = Rc::clone(function);
+                        let mut values = Vec::with_capacity(args.len());
+                        for arg in args {
+                            values.push(self.eval_expr(arg)?);
+                        }
+                        self.invoke_function_with_values(&function.name, &function, values)
+                    }
                     other => Err(VantaError::new(
                         format!("cannot call member on `{}`", other.type_name()),
                         1,
@@ -1299,11 +1640,23 @@ impl<W: Write> Interpreter<W> {
                     )),
                 }
             }
-            other => Err(VantaError::new(
-                format!("cannot call value of type `{}`", expr_type_hint(other)),
-                1,
-                1,
-            )),
+            other => {
+                let callee_val = self.eval_expr(other)?;
+                match callee_val {
+                    Value::Function(function) => {
+                        let mut values = Vec::with_capacity(args.len());
+                        for arg in args {
+                            values.push(self.eval_expr(arg)?);
+                        }
+                        self.invoke_function_with_values(&function.name, &function, values)
+                    }
+                    other => Err(VantaError::new(
+                        format!("cannot call value of type `{}`", other.type_name()),
+                        1,
+                        1,
+                    )),
+                }
+            }
         }
     }
 
@@ -1407,19 +1760,72 @@ impl<W: Write> Interpreter<W> {
             return crate::stdlib_graph::call_graph(field, &values);
         }
 
+        if let Some(NativeModule::Rest) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            if field == "listen" {
+                return crate::stdlib_rest::listen(self, &values);
+            }
+            return crate::stdlib_rest::call_rest(field, &values);
+        }
+
+        if let Some(NativeModule::Sqlite) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_sqlite::call_sqlite(field, &values);
+        }
+
+        if let Some(NativeModule::Fs) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_fs::call_fs(field, &values, &self.file_path);
+        }
+
+        if let Some(NativeModule::Stats) = native {
+            if !crate::stdlib_stats::is_stats_function(field) {
+                return Err(VantaError::new(
+                    format!("cannot call `{field}`; it is a value, not a function"),
+                    1,
+                    1,
+                ));
+            }
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_stats::call_stats(
+                &mut self.rng.borrow_mut(),
+                field,
+                &values,
+            );
+        }
+
         let function = {
             let cache = self.modules.borrow();
             let module = cache.modules.get(module_key).ok_or_else(|| {
                 VantaError::new(format!("module `{module_key}` is not loaded"), 1, 1)
             })?;
-            module.functions.get(field).cloned().ok_or_else(|| {
-                VantaError::new(
-                    format!("`{field}` is not a function export"),
-                    1,
-                    1,
-                )
-            })?
-        };
+            if let Some(function) = module.functions.get(field) {
+                Some(Rc::clone(function))
+            } else if let Some(Binding {
+                value: Value::Function(function),
+                ..
+            }) = module.globals.get(field)
+            {
+                Some(Rc::clone(function))
+            } else {
+                None
+            }
+        }
+        .ok_or_else(|| {
+            VantaError::new(format!("`{field}` is not a function export"), 1, 1)
+        })?;
         self.invoke_function(field, &function, args)
     }
 
@@ -1431,6 +1837,19 @@ impl<W: Write> Interpreter<W> {
 
         if let Some(result) = self.eval_builtin(callee, &values)? {
             return Ok(result);
+        }
+
+        if let Some(value) = self.lookup(callee) {
+            return match value.clone() {
+                Value::Function(function) => {
+                    self.invoke_function_with_values(callee, &function, values)
+                }
+                other => Err(VantaError::new(
+                    format!("cannot call value of type `{}`", other.type_name()),
+                    1,
+                    1,
+                )),
+            };
         }
 
         let function = self
@@ -1546,10 +1965,18 @@ impl<W: Write> Interpreter<W> {
         }
     }
 
+    pub(crate) fn call_function(
+        &mut self,
+        function: &FunctionObject,
+        args: Vec<Value>,
+    ) -> Result<Value> {
+        self.invoke_function_with_values(&function.name, function, args)
+    }
+
     fn invoke_function(
         &mut self,
         callee: &str,
-        function: &Function,
+        function: &FunctionObject,
         args: &[Expr],
     ) -> Result<Value> {
         let mut values = Vec::with_capacity(args.len());
@@ -1562,7 +1989,7 @@ impl<W: Write> Interpreter<W> {
     fn invoke_function_with_values(
         &mut self,
         callee: &str,
-        function: &Function,
+        function: &FunctionObject,
         values: Vec<Value>,
     ) -> Result<Value> {
         let previous_locals = std::mem::take(&mut self.locals);
@@ -1793,6 +2220,10 @@ impl<W: Write> Interpreter<W> {
             crate::stdlib_gui::GUI_MODULE_KEY => ModuleData::native_gui(),
             crate::stdlib_chess::CHESS_MODULE_KEY => ModuleData::native_chess(),
             crate::stdlib_graph::GRAPH_MODULE_KEY => ModuleData::native_graph(),
+            crate::stdlib_rest::REST_MODULE_KEY => ModuleData::native_rest(),
+            crate::stdlib_sqlite::SQLITE_MODULE_KEY => ModuleData::native_sqlite(),
+            crate::stdlib_fs::FS_MODULE_KEY => ModuleData::native_fs(),
+            crate::stdlib_stats::STATS_MODULE_KEY => ModuleData::native_stats(),
             _ => {
                 return Err(VantaError::new(
                     format!("unknown stdlib module `{import_path}`"),
@@ -1852,12 +2283,13 @@ impl<W: Write> Interpreter<W> {
             rng: Rc::clone(&self.rng),
             function_depth: 0,
             loop_depth: 0,
-            file_path: resolved,
+            file_path: resolved.clone(),
             module_key: module_key.clone(),
             modules: Rc::clone(&self.modules),
             export_filter: ExportFilter::None,
             explicit_exports: HashSet::new(),
         };
+        child.set_name(&module_name_for(&resolved));
         child.interpret(&program)?;
 
         Ok(module_key)
@@ -1882,6 +2314,10 @@ fn native_stdlib_key(import_path: &str) -> Option<&'static str> {
         "gui" => Some(crate::stdlib_gui::GUI_MODULE_KEY),
         "chess" => Some(crate::stdlib_chess::CHESS_MODULE_KEY),
         "graph" => Some(crate::stdlib_graph::GRAPH_MODULE_KEY),
+        "rest" => Some(crate::stdlib_rest::REST_MODULE_KEY),
+        "sqlite" => Some(crate::stdlib_sqlite::SQLITE_MODULE_KEY),
+        "fs" => Some(crate::stdlib_fs::FS_MODULE_KEY),
+        "stats" => Some(crate::stdlib_stats::STATS_MODULE_KEY),
         _ => None,
     }
 }
@@ -1891,6 +2327,13 @@ fn module_key_for(path: &Path) -> String {
         .unwrap_or_else(|_| path.to_path_buf())
         .to_string_lossy()
         .into_owned()
+}
+
+fn module_name_for(path: &Path) -> String {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("<module>")
+        .to_string()
 }
 
 fn resolve_import_path(from_file: &Path, import_path: &str) -> Result<PathBuf> {
@@ -1946,7 +2389,11 @@ fn exported_names(module: &ModuleData) -> HashSet<String> {
                 | NativeModule::Test
                 | NativeModule::Gui
                 | NativeModule::Chess
-                | NativeModule::Graph,
+                | NativeModule::Graph
+                | NativeModule::Rest
+                | NativeModule::Sqlite
+                | NativeModule::Fs
+                | NativeModule::Stats,
         )
     ) {
         return module.explicit_exports.clone();
@@ -1973,7 +2420,7 @@ fn exported_names(module: &ModuleData) -> HashSet<String> {
 }
 
 const BUILTIN_NAMES: &[&str] = &[
-    "print", "range", "len", "str", "int", "float", "type", "read", "input", "eval",
+    "print", "range", "len", "str", "int", "float", "type", "read", "input", "eval", "__name__",
 ];
 
 fn default_stdin() -> BufReader<io::Stdin> {
@@ -2118,27 +2565,6 @@ fn builtin_float(values: &[Value]) -> Result<Value> {
 fn builtin_type(values: &[Value]) -> Result<Value> {
     expect_arity("type", values, 1, 1)?;
     Ok(Value::String(values[0].type_name()))
-}
-
-fn expr_type_hint(expr: &Expr) -> &'static str {
-    match expr {
-        Expr::String(_) => "string",
-        Expr::Number(_) => "number",
-        Expr::Float(_) => "float",
-        Expr::Bool(_) => "bool",
-        Expr::Null => "null",
-        Expr::Array(_) => "array",
-        Expr::Tuple(_) => "tuple",
-        Expr::Object { .. } => "object",
-        Expr::Identifier(_) => "identifier",
-        Expr::Index { .. } => "index",
-        Expr::Member { .. } => "member",
-        Expr::UnaryNeg(_) => "unary",
-        Expr::UnaryNot(_) => "unary",
-        Expr::Binary { .. } => "binary",
-        Expr::Ternary { .. } => "ternary",
-        Expr::Call { .. } => "call",
-    }
 }
 
 fn member_assign_path(object: &Expr, field: &str) -> Result<(String, Vec<String>)> {
@@ -2406,6 +2832,26 @@ fn format_float(n: f64) -> String {
     }
 }
 
+fn value_to_error(value: &Value) -> VantaError {
+    match value {
+        Value::String(message) => VantaError::new(message.clone(), 1, 1),
+        Value::Object { fields, .. } => {
+            let message = match fields.get("message") {
+                Some(Value::String(s)) => s.clone(),
+                Some(other) => other.display(),
+                None => value.display(),
+            };
+            let code = match fields.get("code") {
+                Some(Value::String(s)) => s.clone(),
+                Some(other) => other.display(),
+                None => "Error".to_string(),
+            };
+            VantaError::with_code(message, code, 1, 1)
+        }
+        other => VantaError::new(other.display(), 1, 1),
+    }
+}
+
 fn op_symbol(op: BinaryOp) -> &'static str {
     match op {
         BinaryOp::EqualEqual => "==",
@@ -2557,6 +3003,244 @@ if a {
 }
 "#;
         assert_eq!(run(source), "b\n");
+    }
+
+    #[test]
+    fn if_colon_suite() {
+        let source = r#"
+var a: bool = False
+var b: bool = True
+if a:
+  print("a")
+elif b:
+  print("b")
+else:
+  print("c")
+"#;
+        assert_eq!(run(source), "b\n");
+    }
+
+    #[test]
+    fn name_is_main_for_entry_script() {
+        let source = r#"
+print(__name__)
+if __name__ == "__main__":
+  print("run")
+"#;
+        assert_eq!(run(source), "__main__\nrun\n");
+    }
+
+    #[test]
+    fn match_single_and_default() {
+        let source = r#"
+var value = 2
+match value {
+  case 1 { print("one") }
+  case 2 { print("two") }
+  default { print("other") }
+}
+match 9 {
+  case 1 { print("no") }
+  default { print("fallback") }
+}
+"#;
+        assert_eq!(run(source), "two\nfallback\n");
+    }
+
+    #[test]
+    fn match_multi_exact_soft_wildcard_capture() {
+        let source = r#"
+match 1, 2 {
+  case (1, 2) { print("exact") }
+  case (1, 2)? { print("soft") }
+  case (1, ?) { print("wild") }
+  case (?x, 2) { print(x) }
+}
+"#;
+        assert_eq!(run(source), "exact\nsoft\nwild\n1\n");
+    }
+
+    #[test]
+    fn match_first_stops_after_first_hit() {
+        let source = r#"
+match first 1, 2 {
+  case (1, 2) { print("exact") }
+  case (1, 2)? { print("soft") }
+  default { print("no") }
+}
+"#;
+        assert_eq!(run(source), "exact\n");
+    }
+
+    #[test]
+    fn match_sum_and_multiply() {
+        let source = r#"
+match 2, 3, 5 {
+  case sum(10) { print("sum") }
+  case multiply(30) { print("prod") }
+}
+match 2, "x" {
+  case sum(2) { print("bad") }
+  default { print("skip") }
+}
+"#;
+        assert_eq!(run(source), "sum\nprod\nskip\n");
+    }
+
+    #[test]
+    fn match_return_stops_further_arms() {
+        let source = r#"
+func run() {
+  match 1, 2 {
+    case (1, ?) {
+      print("a")
+      return
+    }
+    case (?, 2) { print("b") }
+  }
+  print("after")
+}
+run()
+"#;
+        assert_eq!(run(source), "a\n");
+    }
+
+    #[test]
+    fn match_arity_mismatch_errors() {
+        let source = r#"
+match 1, 2 {
+  case 1 { print("no") }
+}
+"#;
+        let err = Parser::new(Lexer::new(source).tokenize().unwrap())
+            .parse()
+            .unwrap_err()
+            .message;
+        assert!(err.contains("tuple pattern") || err.contains("slot"));
+    }
+
+    #[test]
+    fn try_catch_binds_error_object() {
+        let source = r#"
+try {
+  print(missing)
+} catch(error) {
+  print(error.message)
+  print(error.code)
+}
+print("after")
+"#;
+        let out = run(source);
+        assert!(out.contains("undefined variable `missing`"));
+        assert!(out.contains("Error\n"));
+        assert!(out.ends_with("after\n"));
+    }
+
+    #[test]
+    fn try_bare_catch_and_optional_catch() {
+        let bare = r#"
+try {
+  print(missing)
+} catch {
+  print("handled")
+}
+print("ok")
+"#;
+        assert_eq!(run(bare), "handled\nok\n");
+
+        let no_catch = r#"
+try {
+  print(missing)
+}
+print("continued")
+"#;
+        assert_eq!(run(no_catch), "continued\n");
+    }
+
+    #[test]
+    fn try_preserves_break_and_return() {
+        let source = r#"
+for i in range(3) {
+  try {
+    if i == 1 { break }
+    print(i)
+  } catch {
+    print("no")
+  }
+}
+func run() {
+  try {
+    return 7
+  } catch {
+    print("no")
+  }
+  print("after")
+}
+print(run())
+"#;
+        assert_eq!(run(source), "0\n7\n");
+    }
+
+    #[test]
+    fn try_nested_catches_catch_body_error() {
+        let source = r#"
+try {
+  try {
+    print(missing)
+  } catch {
+    print(also_missing)
+  }
+} catch(error) {
+  print("outer")
+  print(error.code)
+}
+"#;
+        assert_eq!(run(source), "outer\nError\n");
+    }
+
+    #[test]
+    fn try_catch_binding_does_not_leak() {
+        let source = r#"
+var error = "outer"
+try {
+  print(missing)
+} catch(error) {
+  print(error.code)
+}
+print(error)
+"#;
+        assert_eq!(run(source), "Error\nouter\n");
+    }
+
+    #[test]
+    fn throw_string_is_catchable() {
+        let source = r#"
+try {
+  throw "boom"
+} catch(error) {
+  print(error.message)
+  print(error.code)
+}
+"#;
+        assert_eq!(run(source), "boom\nError\n");
+    }
+
+    #[test]
+    fn throw_object_preserves_message_and_code() {
+        let source = r#"
+try {
+  throw { message: "nope", code: "Custom" }
+} catch(error) {
+  print(error.message)
+  print(error.code)
+}
+"#;
+        assert_eq!(run(source), "nope\nCustom\n");
+    }
+
+    #[test]
+    fn throw_uncatched_aborts() {
+        assert!(run_err(r#"throw "fail""#).contains("fail"));
     }
 
     #[test]
@@ -2783,6 +3467,36 @@ print("n="+null)
             .interpret(&Parser::new(Lexer::new(&source).tokenize().unwrap()).parse().unwrap())
             .unwrap_err()
             .message
+    }
+
+    #[test]
+    fn name_is_module_stem_when_imported() {
+        let dir = std::env::temp_dir().join(format!("vanta_mod_name_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        write_module(
+            &dir,
+            "lib.vnt",
+            r#"
+export *
+export var who = __name__
+if __name__ == "__main__":
+  print("should not run")
+"#,
+        );
+        let main = write_module(
+            &dir,
+            "main.vnt",
+            r#"
+import * from "lib" as lib
+print(__name__)
+print(lib.who)
+"#,
+        );
+
+        assert_eq!(run_file(&main), "__main__\nlib\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3230,6 +3944,67 @@ print(math.PI())
     }
 
     #[test]
+    fn stats_stdlib_module() {
+        let source = r#"
+import stats from "stats"
+var xs = [1, 2, 3, 4, 5]
+print(stats.count(xs))
+print(stats.mean(xs))
+print(stats.median(xs))
+print(stats.sum(xs))
+print(stats.min(xs))
+print(stats.max(xs))
+print(stats.range(xs))
+print(stats.pvar(xs))
+print(stats.pstdev(xs) > 1.41)
+print(stats.pstdev(xs) < 1.42)
+var ys = [2, 4, 6, 8, 10]
+print(stats.corr(xs, ys) > 0.999)
+print(stats.spearman(xs, ys) > 0.999)
+var lr = stats.linreg(xs, ys)
+print(lr.slope)
+print(lr.intercept)
+print(lr.r2 > 0.999)
+print(stats.normal_cdf(0) > 0.499)
+print(stats.normal_cdf(0) < 0.501)
+print(stats.normal_ppf(0.5))
+print(stats.uniform_cdf(5, 0, 10))
+var t = stats.ttest(xs, 3)
+print(t.statistic)
+print(t.pvalue > 0.9)
+print(t.df)
+var d = stats.describe(xs)
+print(d.count)
+print(d.median)
+"#;
+        assert_eq!(
+            run(source),
+            "5\n3.0\n3.0\n15.0\n1.0\n5.0\n4.0\n2.0\nTrue\nTrue\nTrue\nTrue\n2.0\n0.0\nTrue\nTrue\nTrue\n0.0\n0.5\n0.0\nTrue\n4.0\n5\n3.0\n"
+        );
+        assert!(run_err(
+            r#"
+import stats from "stats"
+print(stats.mean([]))
+"#
+        )
+        .contains("non-empty"));
+        assert!(run_err(
+            r#"
+import stats from "stats"
+print(stats.mean([1, "a"]))
+"#
+        )
+        .contains("expected `int` or `float`"));
+        assert!(run_err(
+            r#"
+import stats from "stats"
+print(stats.mean)
+"#
+        )
+        .contains("call it with `()`"));
+    }
+
+    #[test]
     fn time_stdlib_module() {
         let source = r#"
 import time from "time"
@@ -3523,6 +4298,66 @@ import graph from "graph"
 graph.close()
 "#,
         );
+    }
+
+    #[test]
+    fn fs_stdlib_module() {
+        let dir = std::env::temp_dir().join(format!("vanta_fs_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let main = write_module(
+            &dir,
+            "main.vnt",
+            r#"
+import fs from "fs"
+fs.create_folder("out")
+fs.write("out/a.txt", "hello")
+fs.append("out/a.txt", "!")
+fs.create("out/b.txt", "x")
+fs.update("out/b.txt", "y")
+print(fs.read("out/a.txt"))
+print(fs.read("out/b.txt"))
+print(fs.list("out"))
+print(fs.count("out"))
+print(fs.exists("out/a.txt"))
+print(fs.is_file("out/a.txt"))
+print(fs.is_folder("out"))
+fs.delete("out/b.txt")
+print(fs.count("out"))
+fs.delete_tree("out")
+print(fs.exists("out"))
+"#,
+        );
+
+        assert_eq!(
+            run_file(&main),
+            "hello!\ny\n[a.txt, b.txt]\n2\nTrue\nTrue\nTrue\n1\nFalse\n"
+        );
+
+        let err_create = write_module(
+            &dir,
+            "err_create.vnt",
+            r#"
+import fs from "fs"
+fs.write("dup.txt", "one")
+fs.create("dup.txt")
+"#,
+        );
+        assert!(run_file_err(&err_create).contains("fs.create"));
+
+        let err_list = write_module(
+            &dir,
+            "err_list.vnt",
+            r#"
+import fs from "fs"
+fs.write("file.txt", "x")
+print(fs.list("file.txt"))
+"#,
+        );
+        assert!(run_file_err(&err_list).contains("not a folder"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

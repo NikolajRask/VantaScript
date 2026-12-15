@@ -1,0 +1,45 @@
+# Native stdlib module `sqlite` (implemented by the runtime).
+# Import:
+#   import sqlite from "sqlite"
+#   import * from "sqlite" as sqlite
+#
+# Open / close:
+# sqlite.open(path: string) -> object   # { id }; use ":memory:" for in-memory DB
+# sqlite.close(db) -> null
+#
+# Execute (DDL / DML); optional bound params as an array (? placeholders):
+# sqlite.execute(db, sql: string) -> object
+# sqlite.execute(db, sql: string, params: array) -> object
+#   return: { changes: int, last_insert_rowid: int }
+#
+# Run multiple statements (no params):
+# sqlite.execute_script(db, sql: string) -> null
+#
+# Query:
+# sqlite.query(db, sql: string) -> array
+# sqlite.query(db, sql: string, params: array) -> array
+#   each row is an object: column name -> value
+# sqlite.query_one(db, sql: string) -> object | null
+# sqlite.query_one(db, sql: string, params: array) -> object | null
+#
+# Metadata:
+# sqlite.last_insert_rowid(db) -> int
+# sqlite.changes(db) -> int
+#
+# Transactions:
+# sqlite.begin(db) -> null
+# sqlite.commit(db) -> null
+# sqlite.rollback(db) -> null
+#
+# Param / cell types:
+#   null, int, float, string, bool (stored as 0/1)
+#   BLOB columns must be valid UTF-8 text
+#
+# Example:
+#   import sqlite from "sqlite"
+#   var db = sqlite.open(":memory:")
+#   sqlite.execute(db, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+#   var r = sqlite.execute(db, "INSERT INTO users (name) VALUES (?)", ["Ada"])
+#   print(r.last_insert_rowid)
+#   var rows = sqlite.query(db, "SELECT * FROM users")
+#   sqlite.close(db)

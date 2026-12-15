@@ -306,6 +306,11 @@ pub(crate) fn to_json(value: &Value) -> Result<serde_json::Value> {
             1,
             1,
         )),
+        Value::Function(_) => Err(VantaError::new(
+            "json.stringify: cannot encode function value",
+            1,
+            1,
+        )),
     }
 }
 

@@ -150,7 +150,7 @@
         },
         {
           "name": "keyword.control.vantascript",
-          "match": "\\b(for|in|while|iterate|if|elif|else|break|continue|return|import|export|from|as|builtin|interface|free|read)\\b"
+          "match": "\\b(for|in|while|iterate|if|elif|else|match|case|default|try|catch|throw|break|continue|return|import|export|from|as|builtin|interface|free|read)\\b"
         },
         {
           "name": "keyword.operator.logical.vantascript",

@@ -1,0 +1,47 @@
+# Native stdlib module `stats` (implemented by the runtime).
+# Import:
+#   import stats from "stats"
+#   import * from "stats" as stats
+#
+# Empty arrays and non-numeric elements raise errors.
+#
+# Descriptive:
+# stats.count(xs) / sum / mean / average / median / mode / modes
+# stats.min / max / range
+# stats.var / variance          # sample (ddof=1)
+# stats.pvar / pvariance        # population (ddof=0)
+# stats.stdev / std             # sample
+# stats.pstdev / pstd           # population
+# stats.quantile(xs, q)         # q in [0, 1]
+# stats.percentile(xs, p)       # p in [0, 100]
+# stats.quantiles(xs, n)        # n cut points
+# stats.iqr / mad / skew / kurtosis
+# stats.gmean / geometric_mean / hmean / harmonic_mean
+# stats.describe(xs) -> {count, mean, std, min, q25, median, q75, max}
+#
+# Bivariate:
+# stats.cov / covariance / pcov
+# stats.corr / pearson / spearman
+# stats.linreg / linear_regression -> {slope, intercept, r, r2, stderr, n}
+#
+# Transforms:
+# stats.zscore(xs) / normalize(xs) / rank(xs)
+# stats.percentile_rank(xs) / percentile_rank(xs, x)
+#
+# Distributions (optional trailing n for sample count):
+# stats.normal_pdf/cdf/ppf(x[, mu[, sigma]])
+# stats.normal_sample() | (n) | (mu, sigma) | (mu, sigma, n)
+# stats.uniform_pdf/cdf/ppf(x, a, b) / uniform_sample(a, b[, n])
+# stats.expon_pdf/cdf/ppf(x[, lambda]) / expon_sample([lambda[, n]])
+# stats.poisson_pmf/cdf(k, lambda) / poisson_sample(lambda[, n])
+# stats.binom_pmf/cdf(k, n, p) / binom_sample(n, p[, count])
+# stats.t_pdf/cdf/ppf(x, df) / t_sample(df[, n])
+# stats.chi2_pdf/cdf/ppf(x, df) / chi2_sample(df[, n])
+#
+# Hypothesis tests (return {statistic, pvalue, ...}):
+# stats.ztest(xs, mu0[, sigma])
+# stats.ttest(xs[, mu0])
+# stats.ttest_ind(xs, ys)       # Welch
+# stats.ttest_rel(xs, ys)       # paired
+# stats.chisquare(observed[, expected])
+# stats.anova([group1, group2, ...])

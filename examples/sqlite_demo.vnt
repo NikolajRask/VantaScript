@@ -1,0 +1,26 @@
+import sqlite from "sqlite"
+
+var db = sqlite.open(":memory:")
+
+sqlite.execute(db, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)")
+
+var ada = sqlite.execute(db, "INSERT INTO users (name, age) VALUES (?, ?)", ["Ada", 36])
+print("inserted Ada, rowid =", ada.last_insert_rowid, "changes =", ada.changes)
+
+sqlite.execute(db, "INSERT INTO users (name, age) VALUES (?, ?)", ["Grace", 45])
+
+var all = sqlite.query(db, "SELECT id, name, age FROM users ORDER BY id")
+print("all users:", all)
+
+var one = sqlite.query_one(db, "SELECT name, age FROM users WHERE name = ?", ["Grace"])
+print("Grace:", one)
+
+sqlite.begin(db)
+sqlite.execute(db, "INSERT INTO users (name, age) VALUES (?, ?)", ["Temp", 1])
+sqlite.rollback(db)
+
+var count = sqlite.query_one(db, "SELECT COUNT(*) AS n FROM users")
+print("count after rollback:", count.n)
+
+sqlite.close(db)
+print("done")

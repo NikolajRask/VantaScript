@@ -1,0 +1,18 @@
+import fs from "fs"
+
+fs.create_folder("fs_demo_out")
+fs.write("fs_demo_out/note.txt", "hello")
+fs.append("fs_demo_out/note.txt", " world")
+print(fs.read("fs_demo_out/note.txt"))
+
+fs.create("fs_demo_out/empty.txt")
+fs.update("fs_demo_out/empty.txt", "filled")
+
+print(fs.list("fs_demo_out"))
+print(fs.count("fs_demo_out"))
+print(fs.exists("fs_demo_out/note.txt"))
+print(fs.is_file("fs_demo_out/note.txt"))
+print(fs.is_folder("fs_demo_out"))
+
+fs.delete_tree("fs_demo_out")
+print(fs.exists("fs_demo_out"))

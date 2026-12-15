@@ -1,6 +1,6 @@
 use crate::ast::{
-    AssignOp, AssignTarget, BinaryOp, ExportStarKind, Expr, ImportKind, Param, Program, Stmt,
-    TypeExpr,
+    AssignOp, AssignTarget, BinaryOp, CasePattern, ExportStarKind, Expr, ImportKind, MatchArm,
+    Param, Program, Stmt, TryCatch, TypeExpr,
 };
 use crate::error::{Result, VantaError};
 use crate::token::{Token, TokenKind};
@@ -58,6 +58,12 @@ impl Parser {
         if self.check(&TokenKind::If) {
             return self.parse_if();
         }
+        if self.check(&TokenKind::Match) {
+            return self.parse_match();
+        }
+        if self.check(&TokenKind::Try) {
+            return self.parse_try();
+        }
         if self.check(&TokenKind::Break) {
             self.advance();
             return Ok(Stmt::Break);
@@ -68,6 +74,9 @@ impl Parser {
         }
         if self.check(&TokenKind::Return) {
             return self.parse_return();
+        }
+        if self.check(&TokenKind::Throw) {
+            return self.parse_throw();
         }
         if self.is_assignment_start() {
             return self.parse_assign();
@@ -251,6 +260,19 @@ impl Parser {
         } else {
             Ok(Stmt::Return(None))
         }
+    }
+
+    fn parse_throw(&mut self) -> Result<Stmt> {
+        let throw_tok = self.advance().clone();
+        if !self.can_start_expression() {
+            return Err(VantaError::new(
+                "expected expression after `throw`",
+                throw_tok.line,
+                throw_tok.column,
+            ));
+        }
+        let value = self.parse_expression()?;
+        Ok(Stmt::Throw(value))
     }
 
     fn can_start_expression(&self) -> bool {
@@ -558,7 +580,7 @@ impl Parser {
 
         let condition = self.parse_expression()?;
         self.skip_newlines();
-        let then_body = self.parse_brace_block("if", if_tok.line, if_tok.column)?;
+        let (then_body, colon_style) = self.parse_block_body("if", &if_tok)?;
 
         let mut elifs = Vec::new();
         loop {
@@ -566,19 +588,26 @@ impl Parser {
             if !self.check(&TokenKind::Elif) {
                 break;
             }
+            // Colon-style `elif` must line up with the matching `if`.
+            if colon_style && self.peek().column != if_tok.column {
+                break;
+            }
             let elif_tok = self.advance().clone();
             self.skip_newlines();
             let elif_cond = self.parse_expression()?;
             self.skip_newlines();
-            let elif_body = self.parse_brace_block("elif", elif_tok.line, elif_tok.column)?;
+            let (elif_body, _) = self.parse_block_body("elif", &elif_tok)?;
             elifs.push((elif_cond, elif_body));
         }
 
         self.skip_newlines();
-        let else_body = if self.check(&TokenKind::Else) {
+        let else_body = if self.check(&TokenKind::Else)
+            && (!colon_style || self.peek().column == if_tok.column)
+        {
             let else_tok = self.advance().clone();
             self.skip_newlines();
-            Some(self.parse_brace_block("else", else_tok.line, else_tok.column)?)
+            let (body, _) = self.parse_block_body("else", &else_tok)?;
+            Some(body)
         } else {
             None
         };
@@ -589,6 +618,117 @@ impl Parser {
             elifs,
             else_body,
         })
+    }
+
+    fn parse_try(&mut self) -> Result<Stmt> {
+        let try_tok = self.advance().clone();
+        self.skip_newlines();
+        let (body, colon_style) = self.parse_block_body("try", &try_tok)?;
+
+        self.skip_newlines();
+        let catch = if self.check(&TokenKind::Catch)
+            && (!colon_style || self.peek().column == try_tok.column)
+        {
+            let catch_tok = self.advance().clone();
+            self.skip_newlines();
+
+            let name = if self.check(&TokenKind::LeftParen) {
+                self.advance();
+                self.skip_newlines();
+                let name_tok = self.advance().clone();
+                let TokenKind::Identifier(name) = &name_tok.kind else {
+                    return Err(VantaError::new(
+                        "expected identifier in `catch(...)`",
+                        name_tok.line,
+                        name_tok.column,
+                    ));
+                };
+                let name = name.clone();
+                self.skip_newlines();
+                self.expect(&TokenKind::RightParen).map_err(|_| {
+                    VantaError::new(
+                        "expected `)` after catch binding",
+                        catch_tok.line,
+                        catch_tok.column,
+                    )
+                })?;
+                self.skip_newlines();
+                Some(name)
+            } else {
+                None
+            };
+
+            let (catch_body, _) = self.parse_block_body("catch", &catch_tok)?;
+            Some(TryCatch {
+                name,
+                body: catch_body,
+            })
+        } else {
+            None
+        };
+
+        Ok(Stmt::Try { body, catch })
+    }
+
+    fn parse_block_body(&mut self, keyword: &str, keyword_tok: &Token) -> Result<(Vec<Stmt>, bool)> {
+        if self.check(&TokenKind::LeftBrace) {
+            Ok((
+                self.parse_brace_block(keyword, keyword_tok.line, keyword_tok.column)?,
+                false,
+            ))
+        } else if self.check(&TokenKind::Colon) {
+            Ok((self.parse_colon_suite(keyword, keyword_tok)?, true))
+        } else {
+            Err(VantaError::new(
+                format!("expected `{{` or `:` to start `{keyword}` body"),
+                keyword_tok.line,
+                keyword_tok.column,
+            ))
+        }
+    }
+
+    fn parse_colon_suite(&mut self, keyword: &str, keyword_tok: &Token) -> Result<Vec<Stmt>> {
+        let colon = self.advance().clone();
+        self.skip_newlines();
+
+        if self.is_at_end() {
+            return Err(VantaError::new(
+                format!("expected body after `{keyword}:`"),
+                colon.line,
+                colon.column,
+            ));
+        }
+
+        let first = self.peek();
+        if first.column <= keyword_tok.column {
+            return Err(VantaError::new(
+                format!("expected indented body after `{keyword}:`"),
+                colon.line,
+                colon.column,
+            ));
+        }
+
+        let body_column = first.column;
+        let mut body = Vec::new();
+        loop {
+            self.skip_newlines();
+            if self.is_at_end() {
+                break;
+            }
+            let tok = self.peek();
+            if tok.column < body_column {
+                break;
+            }
+            if tok.column > body_column {
+                return Err(VantaError::new(
+                    "unexpected indent",
+                    tok.line,
+                    tok.column,
+                ));
+            }
+            body.push(self.parse_statement()?);
+        }
+        Ok(body)
     }
 
     fn parse_brace_block(
@@ -622,6 +762,231 @@ impl Parser {
             )
         })?;
         Ok(body)
+    }
+
+    fn parse_match(&mut self) -> Result<Stmt> {
+        let match_tok = self.advance().clone();
+        self.skip_newlines();
+
+        let first = if matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "first") {
+            self.advance();
+            self.skip_newlines();
+            true
+        } else {
+            false
+        };
+
+        let mut scrutinees = Vec::new();
+        loop {
+            scrutinees.push(self.parse_expression()?);
+            self.skip_newlines();
+            if !self.check(&TokenKind::Comma) {
+                break;
+            }
+            self.advance();
+            self.skip_newlines();
+        }
+
+        if scrutinees.is_empty() {
+            return Err(VantaError::new(
+                "expected at least one value after `match`",
+                match_tok.line,
+                match_tok.column,
+            ));
+        }
+
+        self.skip_newlines();
+        self.expect(&TokenKind::LeftBrace).map_err(|_| {
+            VantaError::new(
+                "expected `{` to start `match` body",
+                match_tok.line,
+                match_tok.column,
+            )
+        })?;
+
+        let mut arms = Vec::new();
+        let mut default_body = None;
+
+        loop {
+            self.skip_newlines();
+            if self.check(&TokenKind::RightBrace) || self.is_at_end() {
+                break;
+            }
+            if self.check(&TokenKind::Default) {
+                let default_tok = self.advance().clone();
+                self.skip_newlines();
+                default_body = Some(self.parse_brace_block(
+                    "default",
+                    default_tok.line,
+                    default_tok.column,
+                )?);
+                self.skip_newlines();
+                break;
+            }
+            if !self.check(&TokenKind::Case) {
+                let tok = self.peek();
+                return Err(VantaError::new(
+                    "expected `case` or `default` in `match`",
+                    tok.line,
+                    tok.column,
+                ));
+            }
+            let case_tok = self.advance().clone();
+            self.skip_newlines();
+            let pattern = self.parse_case_pattern()?;
+            self.validate_case_pattern_arity(&pattern, scrutinees.len(), &case_tok)?;
+            self.skip_newlines();
+            let body = self.parse_brace_block("case", case_tok.line, case_tok.column)?;
+            arms.push(MatchArm { pattern, body });
+        }
+
+        self.expect(&TokenKind::RightBrace).map_err(|_| {
+            VantaError::new(
+                "expected `}` to close `match` body",
+                match_tok.line,
+                match_tok.column,
+            )
+        })?;
+
+        Ok(Stmt::Match {
+            first,
+            scrutinees,
+            arms,
+            default_body,
+        })
+    }
+
+    fn validate_case_pattern_arity(
+        &self,
+        pattern: &CasePattern,
+        arity: usize,
+        case_tok: &Token,
+    ) -> Result<()> {
+        match pattern {
+            CasePattern::Sum(_) | CasePattern::Multiply(_) => Ok(()),
+            CasePattern::Tuple { elements, soft } => {
+                if elements.len() != arity {
+                    return Err(VantaError::new(
+                        format!(
+                            "`case` pattern has {} slot(s), but `match` has {arity} value(s)",
+                            elements.len()
+                        ),
+                        case_tok.line,
+                        case_tok.column,
+                    ));
+                }
+                if *soft && !elements.iter().any(pattern_is_concrete) {
+                    return Err(VantaError::new(
+                        "soft `case` tuple needs at least one concrete pattern",
+                        case_tok.line,
+                        case_tok.column,
+                    ));
+                }
+                Ok(())
+            }
+            CasePattern::Value(_) | CasePattern::Wildcard | CasePattern::Capture(_) => {
+                if arity != 1 {
+                    return Err(VantaError::new(
+                        format!(
+                            "`case` pattern has 1 slot, but `match` has {arity} value(s); use a tuple pattern"
+                        ),
+                        case_tok.line,
+                        case_tok.column,
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn parse_case_pattern(&mut self) -> Result<CasePattern> {
+        if self.check(&TokenKind::Question) {
+            self.advance();
+            if let TokenKind::Identifier(name) = &self.peek().kind {
+                let name = name.clone();
+                self.advance();
+                return Ok(CasePattern::Capture(name));
+            }
+            return Ok(CasePattern::Wildcard);
+        }
+
+        if let TokenKind::Identifier(name) = &self.peek().kind {
+            if name == "sum" || name == "multiply" {
+                let kind = name.clone();
+                let start = self.peek().clone();
+                // Only treat as aggregate pattern when followed by `(`.
+                if matches!(self.peek_at(1).kind, TokenKind::LeftParen) {
+                    self.advance(); // sum / multiply
+                    self.expect(&TokenKind::LeftParen).map_err(|_| {
+                        VantaError::new(
+                            format!("expected `(` after `{kind}`"),
+                            start.line,
+                            start.column,
+                        )
+                    })?;
+                    self.skip_newlines();
+                    let expr = self.parse_expression()?;
+                    self.skip_newlines();
+                    self.expect(&TokenKind::RightParen).map_err(|_| {
+                        VantaError::new(
+                            format!("expected `)` after `{kind}(...)`"),
+                            start.line,
+                            start.column,
+                        )
+                    })?;
+                    return Ok(if kind == "sum" {
+                        CasePattern::Sum(expr)
+                    } else {
+                        CasePattern::Multiply(expr)
+                    });
+                }
+            }
+        }
+
+        if self.check(&TokenKind::LeftParen) {
+            return self.parse_tuple_pattern();
+        }
+
+        let expr = self.parse_expression()?;
+        Ok(CasePattern::Value(expr))
+    }
+
+    fn parse_tuple_pattern(&mut self) -> Result<CasePattern> {
+        let open = self.advance().clone(); // (
+        self.skip_newlines();
+
+        let mut elements = Vec::new();
+        if !self.check(&TokenKind::RightParen) {
+            loop {
+                elements.push(self.parse_case_pattern()?);
+                self.skip_newlines();
+                if !self.check(&TokenKind::Comma) {
+                    break;
+                }
+                self.advance();
+                self.skip_newlines();
+                if self.check(&TokenKind::RightParen) {
+                    break;
+                }
+            }
+        }
+
+        self.expect(&TokenKind::RightParen).map_err(|_| {
+            VantaError::new(
+                "expected `)` to close `case` tuple pattern",
+                open.line,
+                open.column,
+            )
+        })?;
+
+        let soft = if self.check(&TokenKind::Question) {
+            self.advance();
+            true
+        } else {
+            false
+        };
+
+        Ok(CasePattern::Tuple { elements, soft })
     }
 
     fn parse_assign(&mut self) -> Result<Stmt> {
@@ -1154,7 +1519,13 @@ impl Parser {
             }
             TokenKind::LeftBracket => self.parse_array(),
             TokenKind::LeftBrace => self.parse_object(),
-            TokenKind::LeftParen => self.parse_paren_or_tuple(),
+            TokenKind::LeftParen => {
+                if self.looks_like_lambda() {
+                    self.parse_lambda()
+                } else {
+                    self.parse_paren_or_tuple()
+                }
+            }
             TokenKind::Identifier(name) => {
                 let name = name.clone();
                 self.advance();
@@ -1240,6 +1611,72 @@ impl Parser {
         }
         self.expect(&TokenKind::RightBracket)?;
         Ok(Expr::Array(elements))
+    }
+
+    fn looks_like_lambda(&self) -> bool {
+        if !matches!(self.peek().kind, TokenKind::LeftParen) {
+            return false;
+        }
+        let mut i = 1;
+        let mut depth = 1;
+        while depth > 0 {
+            match self.peek_at(i).kind {
+                TokenKind::LeftParen => depth += 1,
+                TokenKind::RightParen => depth -= 1,
+                TokenKind::Eof => return false,
+                _ => {}
+            }
+            i += 1;
+        }
+        while matches!(self.peek_at(i).kind, TokenKind::Newline) {
+            i += 1;
+        }
+        matches!(self.peek_at(i).kind, TokenKind::FatArrow)
+    }
+
+    fn parse_lambda(&mut self) -> Result<Expr> {
+        let start = self.peek().clone();
+        self.expect(&TokenKind::LeftParen)?;
+        let params = self.parse_params()?;
+        self.expect(&TokenKind::RightParen).map_err(|_| {
+            VantaError::new(
+                "expected `)` after lambda parameters",
+                start.line,
+                start.column,
+            )
+        })?;
+        self.skip_newlines();
+        self.expect(&TokenKind::FatArrow).map_err(|_| {
+            VantaError::new("expected `=>` after lambda parameters", start.line, start.column)
+        })?;
+        self.skip_newlines();
+        let body = self.parse_lambda_body()?;
+        Ok(Expr::Lambda { params, body })
+    }
+
+    fn parse_lambda_body(&mut self) -> Result<Vec<Stmt>> {
+        if self.check(&TokenKind::LeftBrace) {
+            let brace = self.advance().clone();
+            let mut body = Vec::new();
+            loop {
+                self.skip_newlines();
+                if self.check(&TokenKind::RightBrace) || self.is_at_end() {
+                    break;
+                }
+                body.push(self.parse_statement()?);
+            }
+            self.expect(&TokenKind::RightBrace).map_err(|_| {
+                VantaError::new(
+                    "expected `}` to close lambda body",
+                    brace.line,
+                    brace.column,
+                )
+            })?;
+            Ok(body)
+        } else {
+            let expr = self.parse_expression()?;
+            Ok(vec![Stmt::Return(Some(expr))])
+        }
     }
 
     fn parse_paren_or_tuple(&mut self) -> Result<Expr> {
@@ -1343,6 +1780,10 @@ impl Parser {
     fn is_at_end(&self) -> bool {
         matches!(self.peek().kind, TokenKind::Eof)
     }
+}
+
+fn pattern_is_concrete(pattern: &CasePattern) -> bool {
+    matches!(pattern, CasePattern::Value(_))
 }
 
 #[cfg(test)]
@@ -1502,6 +1943,143 @@ if a {
                 assert_eq!(elifs.len(), 1);
                 assert_eq!(elifs[0].0, Expr::Identifier("b".into()));
                 assert!(else_body.is_some());
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_if_colon_suite() {
+        let source = r#"
+if a:
+  print("a")
+elif b:
+  print("b")
+else:
+  print("c")
+"#;
+        let tokens = Lexer::new(source).tokenize().unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::If {
+                condition,
+                then_body,
+                elifs,
+                else_body,
+            } => {
+                assert_eq!(condition, &Expr::Identifier("a".into()));
+                assert_eq!(then_body.len(), 1);
+                assert_eq!(elifs.len(), 1);
+                assert!(else_body.is_some());
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_throw() {
+        let tokens = Lexer::new(r#"throw "boom""#).tokenize().unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Throw(Expr::String(s)) => assert_eq!(s, "boom"),
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_try_catch_variants() {
+        let with_name = r#"
+try {
+  print(1)
+} catch(error) {
+  print(error.message)
+}
+"#;
+        let tokens = Lexer::new(with_name).tokenize().unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Try { body, catch } => {
+                assert_eq!(body.len(), 1);
+                let catch = catch.as_ref().expect("expected catch");
+                assert_eq!(catch.name.as_deref(), Some("error"));
+                assert_eq!(catch.body.len(), 1);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        let bare = r#"
+try {
+  print(1)
+} catch {
+  print("failed")
+}
+"#;
+        let tokens = Lexer::new(bare).tokenize().unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Try { catch, .. } => {
+                let catch = catch.as_ref().expect("expected catch");
+                assert!(catch.name.is_none());
+                assert_eq!(catch.body.len(), 1);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        let no_catch = r#"
+try {
+  print(1)
+}
+print(2)
+"#;
+        let tokens = Lexer::new(no_catch).tokenize().unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        assert_eq!(program.statements.len(), 2);
+        match &program.statements[0] {
+            Stmt::Try { catch, .. } => assert!(catch.is_none()),
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_match_case_default() {
+        let source = r#"
+match first a, b {
+  case (1, 2) { print("exact") }
+  case (1, 2)? { print("soft") }
+  case (?x, ?) { print(x) }
+  case sum(10) { print("sum") }
+  default { print("other") }
+}
+"#;
+        let tokens = Lexer::new(source).tokenize().unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Match {
+                first,
+                scrutinees,
+                arms,
+                default_body,
+            } => {
+                assert!(*first);
+                assert_eq!(scrutinees.len(), 2);
+                assert_eq!(arms.len(), 4);
+                assert!(matches!(
+                    &arms[0].pattern,
+                    CasePattern::Tuple { soft: false, elements } if elements.len() == 2
+                ));
+                assert!(matches!(
+                    &arms[1].pattern,
+                    CasePattern::Tuple { soft: true, .. }
+                ));
+                assert!(matches!(
+                    &arms[2].pattern,
+                    CasePattern::Tuple {
+                        elements,
+                        ..
+                    } if matches!(&elements[0], CasePattern::Capture(name) if name == "x")
+                ));
+                assert!(matches!(&arms[3].pattern, CasePattern::Sum(_)));
+                assert!(default_body.is_some());
             }
             other => panic!("unexpected: {other:?}"),
         }

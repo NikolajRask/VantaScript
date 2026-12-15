@@ -1,0 +1,42 @@
+# First-class functions: pass, store, return, and call through values.
+
+func add(a, b) {
+  return a + b
+}
+
+func double(x) {
+  return x * 2
+}
+
+func apply(f, x) {
+  return f(x)
+}
+
+print(apply(double, 21))
+
+var f: function = add
+print(f(2, 3))
+
+func make() {
+  return add
+}
+
+var g = make()
+print(g(4, 5))
+print(make()(6, 7))
+
+var pair = [add]
+print(pair[0](8, 9))
+
+var obj = { op: add }
+print(obj.op(1, 2))
+
+func run(cb) {
+  cb()
+}
+
+run(() => {
+  print("lambda block")
+})
+
+print(apply((x) => x + 1, 41))

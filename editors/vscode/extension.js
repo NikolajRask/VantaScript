@@ -26,10 +26,10 @@ function findStdlibAliases(document) {
 
   // `import name from "math"` (no `as`) → whole module bound as `name`
   const whole =
-    /\bimport\s+([A-Za-z_][\w]*)\s+from\s+["'](math|random|time|json|fetch|test|gui|chess|graph)(?:\.vnt)?["'](?!\s+as\b)/g;
+    /\bimport\s+([A-Za-z_][\w]*)\s+from\s+["'](math|random|time|json|fetch|test|gui|chess|graph|rest|sqlite|fs|stats)(?:\.vnt)?["'](?!\s+as\b)/g;
   // `import * from "math" as alias`
   const star =
-    /\bimport\s+\*\s+from\s+["'](math|random|time|json|fetch|test|gui|chess|graph)(?:\.vnt)?["']\s+as\s+([A-Za-z_][\w]*)/g;
+    /\bimport\s+\*\s+from\s+["'](math|random|time|json|fetch|test|gui|chess|graph|rest|sqlite|fs|stats)(?:\.vnt)?["']\s+as\s+([A-Za-z_][\w]*)/g;
 
   let m;
   while ((m = whole.exec(text)) !== null) {
@@ -49,6 +49,10 @@ function findStdlibAliases(document) {
   if (!aliases.has("gui")) aliases.set("gui", "gui");
   if (!aliases.has("chess")) aliases.set("chess", "chess");
   if (!aliases.has("graph")) aliases.set("graph", "graph");
+  if (!aliases.has("rest")) aliases.set("rest", "rest");
+  if (!aliases.has("sqlite")) aliases.set("sqlite", "sqlite");
+  if (!aliases.has("fs")) aliases.set("fs", "fs");
+  if (!aliases.has("stats")) aliases.set("stats", "stats");
 
   return aliases;
 }
@@ -143,7 +147,7 @@ function activate(context) {
           return undefined;
         }
 
-        return ["math", "random", "time", "json", "fetch", "test", "gui", "chess", "graph"].map((name) => {
+        return ["math", "random", "time", "json", "fetch", "test", "gui", "chess", "graph", "rest", "sqlite", "fs", "stats"].map((name) => {
           const item = new vscode.CompletionItem(
             name,
             vscode.CompletionItemKind.Module
@@ -159,6 +163,10 @@ function activate(context) {
             gui: "Native gui module — immediate-mode window UI",
             chess: "Native chess module — rules engine for hotseat play",
             graph: "Native graph module — matplotlib-style plotting",
+            rest: "Native rest module — Express-style HTTP server",
+            sqlite: "Native sqlite module — SQLite database access",
+            fs: "Native fs module — create, read, update, delete, list files and folders",
+            stats: "Native stats module — descriptive stats, distributions, and hypothesis tests",
           };
           item.documentation = new vscode.MarkdownString(docs[name]);
           item.insertText = name;

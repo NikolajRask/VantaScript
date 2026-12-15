@@ -1,0 +1,36 @@
+# Match / case: exact, soft, wildcards, captures, aggregates, and `first`.
+
+var x = 1
+var y = 2
+
+print("--- multi (all matching arms) ---")
+match x, y {
+  case (1, 2) { print("exact") }
+  case (1, 2)? { print("soft") }
+  case (1, ?) { print("first is 1") }
+  case (?a, 2) { print("captured", a) }
+  case sum(3) { print("sum is 3") }
+  case multiply(2) { print("product is 2") }
+  default { print("unreachable") }
+}
+
+print("--- first stops early ---")
+match first x, y {
+  case (1, 2) { print("only this") }
+  case (1, 2)? { print("skipped") }
+  default { print("no") }
+}
+
+print("--- single value + default ---")
+match 99 {
+  case 1 { print("one") }
+  case 2 { print("two") }
+  default { print("other") }
+}
+
+print("--- expression patterns ---")
+var n = 10
+match n {
+  case n + 0 { print("equals n") }
+  default { print("no") }
+}

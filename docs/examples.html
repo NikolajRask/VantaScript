@@ -49,22 +49,38 @@
         <pre class="vnt"><code>print("Hello, World!")</code></pre>
 
         <h2>app.vnt</h2>
-        <p>A small end-to-end program: variables, a function, and a loop.</p>
-        <pre class="vnt"><code>func greet(name: string) -&gt; string {
-  return "Hello, " + name
+        <p>Entry-point guard with <code>__name__</code>.</p>
+        <pre class="vnt"><code>func main() {
+  print("hello from main")
 }
 
-var people: string[] = ["Vanta", "World"]
+if __name__ == "__main__":
+  main()</code></pre>
 
-for i, name in people {
-  print(i, greet(name))
+        <h2>match_demo.vnt</h2>
+        <p>Exact / soft tuples, wildcards, captures, <code>sum</code> / <code>multiply</code>, and <code>match first</code>.</p>
+        <pre class="vnt"><code>match x, y {
+  case (1, 2) { print("exact") }
+  case (1, 2)? { print("soft") }
+  case (?a, 2) { print(a) }
+  case sum(3) { print("sum") }
+  default { print("other") }
+}</code></pre>
+
+        <h2>try_demo.vnt</h2>
+        <p>Optional <code>catch</code>, bare <code>catch</code>, <code>catch(error)</code>, and <code>throw</code>.</p>
+        <pre class="vnt"><code>try {
+  throw "boom"
+} catch(error) {
+  print(error.message)
+  print(error.code)
 }
 
-var total = 0
-for n in range(1, 4) {
-  total += n
-}
-print("sum 1..3 =", total)</code></pre>
+try {
+  throw { message: "nope", code: "Custom" }
+} catch(error) {
+  print(error.code)
+}</code></pre>
 
         <h2>math_lib.vnt</h2>
         <pre class="vnt"><code>export func add(a, b) {

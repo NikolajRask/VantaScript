@@ -1,0 +1,36 @@
+# Native stdlib module `fs` (implemented by the runtime).
+# Import:
+#   import fs from "fs"
+#   import * from "fs" as fs
+#
+# Paths are resolved relative to the running script (same as builtin `read`).
+#
+# Files:
+# fs.read(path: string) -> string
+# fs.create(path: string) -> null
+# fs.create(path: string, text: string) -> null   # error if path already exists
+# fs.update(path: string, text: string) -> null   # overwrite existing file
+# fs.write(path: string, text: string) -> null    # create or overwrite
+# fs.append(path: string, text: string) -> null
+# fs.delete(path: string) -> null                 # file or empty folder
+# fs.delete_tree(path: string) -> null            # file or folder (recursive)
+#
+# Folders:
+# fs.create_folder(path: string) -> null
+# fs.list(path: string) -> array                  # entry names (sorted)
+# fs.count(path: string) -> int                   # number of entries
+#
+# Predicates:
+# fs.exists(path: string) -> bool
+# fs.is_file(path: string) -> bool
+# fs.is_folder(path: string) -> bool
+#
+# Example:
+#   import fs from "fs"
+#   fs.create_folder("out")
+#   fs.write("out/note.txt", "hello")
+#   print(fs.read("out/note.txt"))
+#   print(fs.list("out"))
+#   print(fs.count("out"))
+#   fs.delete("out/note.txt")
+#   fs.delete("out")

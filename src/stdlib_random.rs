@@ -98,6 +98,12 @@ impl Rng {
         self.next_u64() & 1 == 1
     }
 
+    /// Uniform float in `[0, 1)`.
+    pub fn next_f64(&mut self) -> f64 {
+        let bits = self.next_u64() >> 11; // top 53 bits
+        (bits as f64) * (1.0 / ((1u64 << 53) as f64))
+    }
+
     pub fn next_inclusive(&mut self, min: i64, max: i64) -> Result<i64> {
         if min > max {
             return Err(VantaError::new(

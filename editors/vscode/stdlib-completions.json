@@ -213,5 +213,102 @@
       { "label": "savefig", "insert": "savefig(\"$1.png\")", "detail": "(path) -> null", "doc": "Save the figure as a PNG" },
       { "label": "close", "insert": "close()", "detail": "() -> null", "doc": "Discard the current figure" }
     ]
+  },
+  "rest": {
+    "functions": [
+      { "label": "create", "insert": "create()", "detail": "() -> object", "doc": "Create an app handle → { id }" },
+      { "label": "get", "insert": "get($1, \"$2\", $3)", "detail": "(app, path, handler) -> null", "doc": "Register a GET route handler" },
+      { "label": "post", "insert": "post($1, \"$2\", $3)", "detail": "(app, path, handler) -> null", "doc": "Register a POST route handler" },
+      { "label": "put", "insert": "put($1, \"$2\", $3)", "detail": "(app, path, handler) -> null", "doc": "Register a PUT route handler" },
+      { "label": "patch", "insert": "patch($1, \"$2\", $3)", "detail": "(app, path, handler) -> null", "doc": "Register a PATCH route handler" },
+      { "label": "delete", "insert": "delete($1, \"$2\", $3)", "detail": "(app, path, handler) -> null", "doc": "Register a DELETE route handler" },
+      { "label": "listen", "insert": "listen($1, ${2:8080})", "detail": "(app, port, host?) -> null", "doc": "Bind and serve forever (default host 127.0.0.1)" }
+    ]
+  },
+  "sqlite": {
+    "functions": [
+      { "label": "open", "insert": "open(\"$1\")", "detail": "(path) -> object", "doc": "Open a database file or \":memory:\" → { id }" },
+      { "label": "close", "insert": "close($1)", "detail": "(db) -> null", "doc": "Close a database handle" },
+      { "label": "execute", "insert": "execute($1, \"$2\")", "detail": "(db, sql, params?) -> object", "doc": "Run DDL/DML; returns { changes, last_insert_rowid }" },
+      { "label": "execute_script", "insert": "execute_script($1, \"$2\")", "detail": "(db, sql) -> null", "doc": "Run multiple SQL statements (no params)" },
+      { "label": "query", "insert": "query($1, \"$2\")", "detail": "(db, sql, params?) -> array", "doc": "Run a SELECT; returns an array of row objects" },
+      { "label": "query_one", "insert": "query_one($1, \"$2\")", "detail": "(db, sql, params?) -> object | null", "doc": "Run a SELECT; returns the first row or null" },
+      { "label": "last_insert_rowid", "insert": "last_insert_rowid($1)", "detail": "(db) -> int", "doc": "Rowid of the last INSERT on this connection" },
+      { "label": "changes", "insert": "changes($1)", "detail": "(db) -> int", "doc": "Rows changed by the last execute on this connection" },
+      { "label": "begin", "insert": "begin($1)", "detail": "(db) -> null", "doc": "Begin a transaction" },
+      { "label": "commit", "insert": "commit($1)", "detail": "(db) -> null", "doc": "Commit the current transaction" },
+      { "label": "rollback", "insert": "rollback($1)", "detail": "(db) -> null", "doc": "Roll back the current transaction" }
+    ]
+  },
+  "fs": {
+    "functions": [
+      { "label": "read", "insert": "read(\"$1\")", "detail": "(path) -> string", "doc": "Read a text file relative to the script" },
+      { "label": "create", "insert": "create(\"$1\")", "detail": "(path) / (path, text) -> null", "doc": "Create a new file (error if it already exists)" },
+      { "label": "update", "insert": "update(\"$1\", \"$2\")", "detail": "(path, text) -> null", "doc": "Overwrite an existing file" },
+      { "label": "write", "insert": "write(\"$1\", \"$2\")", "detail": "(path, text) -> null", "doc": "Create or overwrite a file" },
+      { "label": "append", "insert": "append(\"$1\", \"$2\")", "detail": "(path, text) -> null", "doc": "Append text to a file (creates if missing)" },
+      { "label": "delete", "insert": "delete(\"$1\")", "detail": "(path) -> null", "doc": "Delete a file or empty folder" },
+      { "label": "delete_tree", "insert": "delete_tree(\"$1\")", "detail": "(path) -> null", "doc": "Delete a file or folder recursively" },
+      { "label": "create_folder", "insert": "create_folder(\"$1\")", "detail": "(path) -> null", "doc": "Create a folder (error if it already exists)" },
+      { "label": "list", "insert": "list(\"$1\")", "detail": "(path) -> array", "doc": "List entry names in a folder (sorted)" },
+      { "label": "count", "insert": "count(\"$1\")", "detail": "(path) -> int", "doc": "Count entries in a folder" },
+      { "label": "exists", "insert": "exists(\"$1\")", "detail": "(path) -> bool", "doc": "True if the path exists" },
+      { "label": "is_file", "insert": "is_file(\"$1\")", "detail": "(path) -> bool", "doc": "True if the path is a file" },
+      { "label": "is_folder", "insert": "is_folder(\"$1\")", "detail": "(path) -> bool", "doc": "True if the path is a folder" }
+    ]
+  },
+  "stats": {
+    "functions": [
+      { "label": "count", "insert": "count($0)", "detail": "(xs) -> int", "doc": "Number of observations" },
+      { "label": "sum", "insert": "sum($0)", "detail": "(xs) -> float", "doc": "Sum of values" },
+      { "label": "mean", "insert": "mean($0)", "detail": "(xs) -> float", "doc": "Arithmetic mean" },
+      { "label": "average", "insert": "average($0)", "detail": "(xs) -> float", "doc": "Alias of mean" },
+      { "label": "median", "insert": "median($0)", "detail": "(xs) -> float", "doc": "Median" },
+      { "label": "mode", "insert": "mode($0)", "detail": "(xs) -> float", "doc": "First most frequent value" },
+      { "label": "modes", "insert": "modes($0)", "detail": "(xs) -> array", "doc": "All most frequent values" },
+      { "label": "min", "insert": "min($0)", "detail": "(xs) -> float", "doc": "Minimum" },
+      { "label": "max", "insert": "max($0)", "detail": "(xs) -> float", "doc": "Maximum" },
+      { "label": "range", "insert": "range($0)", "detail": "(xs) -> float", "doc": "max − min" },
+      { "label": "var", "insert": "var($0)", "detail": "(xs) -> float", "doc": "Sample variance (ddof=1)" },
+      { "label": "variance", "insert": "variance($0)", "detail": "(xs) -> float", "doc": "Alias of var" },
+      { "label": "pvar", "insert": "pvar($0)", "detail": "(xs) -> float", "doc": "Population variance" },
+      { "label": "stdev", "insert": "stdev($0)", "detail": "(xs) -> float", "doc": "Sample standard deviation" },
+      { "label": "std", "insert": "std($0)", "detail": "(xs) -> float", "doc": "Alias of stdev" },
+      { "label": "pstdev", "insert": "pstdev($0)", "detail": "(xs) -> float", "doc": "Population standard deviation" },
+      { "label": "quantile", "insert": "quantile($1, $2)", "detail": "(xs, q) -> float", "doc": "Quantile for q in [0, 1]" },
+      { "label": "percentile", "insert": "percentile($1, $2)", "detail": "(xs, p) -> float", "doc": "Percentile for p in [0, 100]" },
+      { "label": "iqr", "insert": "iqr($0)", "detail": "(xs) -> float", "doc": "Interquartile range" },
+      { "label": "mad", "insert": "mad($0)", "detail": "(xs) -> float", "doc": "Median absolute deviation" },
+      { "label": "skew", "insert": "skew($0)", "detail": "(xs) -> float", "doc": "Sample skewness" },
+      { "label": "kurtosis", "insert": "kurtosis($0)", "detail": "(xs) -> float", "doc": "Excess kurtosis" },
+      { "label": "gmean", "insert": "gmean($0)", "detail": "(xs) -> float", "doc": "Geometric mean" },
+      { "label": "hmean", "insert": "hmean($0)", "detail": "(xs) -> float", "doc": "Harmonic mean" },
+      { "label": "describe", "insert": "describe($0)", "detail": "(xs) -> object", "doc": "Summary: count, mean, std, min, q25, median, q75, max" },
+      { "label": "cov", "insert": "cov($1, $2)", "detail": "(xs, ys) -> float", "doc": "Sample covariance" },
+      { "label": "corr", "insert": "corr($1, $2)", "detail": "(xs, ys) -> float", "doc": "Pearson correlation" },
+      { "label": "pearson", "insert": "pearson($1, $2)", "detail": "(xs, ys) -> float", "doc": "Alias of corr" },
+      { "label": "spearman", "insert": "spearman($1, $2)", "detail": "(xs, ys) -> float", "doc": "Spearman rank correlation" },
+      { "label": "linreg", "insert": "linreg($1, $2)", "detail": "(xs, ys) -> object", "doc": "OLS linear regression" },
+      { "label": "zscore", "insert": "zscore($0)", "detail": "(xs) -> array", "doc": "Standardize to z-scores" },
+      { "label": "normalize", "insert": "normalize($0)", "detail": "(xs) -> array", "doc": "Min-max normalize to [0, 1]" },
+      { "label": "rank", "insert": "rank($0)", "detail": "(xs) -> array", "doc": "Average ranks" },
+      { "label": "normal_pdf", "insert": "normal_pdf($0)", "detail": "(x[, mu[, sigma]]) -> float", "doc": "Normal PDF" },
+      { "label": "normal_cdf", "insert": "normal_cdf($0)", "detail": "(x[, mu[, sigma]]) -> float", "doc": "Normal CDF" },
+      { "label": "normal_ppf", "insert": "normal_ppf($0)", "detail": "(p[, mu[, sigma]]) -> float", "doc": "Normal quantile function" },
+      { "label": "normal_sample", "insert": "normal_sample($0)", "detail": "() / (n) / (mu, sigma[, n])", "doc": "Sample from normal" },
+      { "label": "uniform_pdf", "insert": "uniform_pdf($1, $2, $3)", "detail": "(x, a, b) -> float", "doc": "Uniform PDF on [a, b]" },
+      { "label": "uniform_cdf", "insert": "uniform_cdf($1, $2, $3)", "detail": "(x, a, b) -> float", "doc": "Uniform CDF" },
+      { "label": "expon_pdf", "insert": "expon_pdf($0)", "detail": "(x[, lambda]) -> float", "doc": "Exponential PDF" },
+      { "label": "poisson_pmf", "insert": "poisson_pmf($1, $2)", "detail": "(k, lambda) -> float", "doc": "Poisson PMF" },
+      { "label": "binom_pmf", "insert": "binom_pmf($1, $2, $3)", "detail": "(k, n, p) -> float", "doc": "Binomial PMF" },
+      { "label": "t_cdf", "insert": "t_cdf($1, $2)", "detail": "(x, df) -> float", "doc": "Student-t CDF" },
+      { "label": "chi2_cdf", "insert": "chi2_cdf($1, $2)", "detail": "(x, df) -> float", "doc": "Chi-square CDF" },
+      { "label": "ztest", "insert": "ztest($1, $2)", "detail": "(xs, mu0[, sigma]) -> object", "doc": "One-sample z-test" },
+      { "label": "ttest", "insert": "ttest($0)", "detail": "(xs[, mu0]) -> object", "doc": "One-sample t-test" },
+      { "label": "ttest_ind", "insert": "ttest_ind($1, $2)", "detail": "(xs, ys) -> object", "doc": "Welch two-sample t-test" },
+      { "label": "ttest_rel", "insert": "ttest_rel($1, $2)", "detail": "(xs, ys) -> object", "doc": "Paired t-test" },
+      { "label": "chisquare", "insert": "chisquare($0)", "detail": "(observed[, expected]) -> object", "doc": "Chi-square goodness of fit" },
+      { "label": "anova", "insert": "anova($0)", "detail": "(groups) -> object", "doc": "One-way ANOVA" }
+    ]
   }
 }

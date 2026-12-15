@@ -100,6 +100,42 @@ pub enum Expr {
         callee: Box<Expr>,
         args: Vec<Expr>,
     },
+    Lambda {
+        params: Vec<Param>,
+        body: Vec<Stmt>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CasePattern {
+    /// Equality against an evaluated expression.
+    Value(Expr),
+    /// Matches anything; no binding.
+    Wildcard,
+    /// Matches anything and binds the scrutinee to `name` (`?name`).
+    Capture(String),
+    /// Positional patterns; `soft` means at least one concrete position must match.
+    Tuple {
+        elements: Vec<CasePattern>,
+        soft: bool,
+    },
+    /// All scrutinees numeric and their sum equals the expression.
+    Sum(Expr),
+    /// All scrutinees numeric and their product equals the expression.
+    Multiply(Expr),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MatchArm {
+    pub pattern: CasePattern,
+    pub body: Vec<Stmt>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TryCatch {
+    /// Bound name from `catch(name)`; `None` for bare `catch`.
+    pub name: Option<String>,
+    pub body: Vec<Stmt>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -139,9 +175,21 @@ pub enum Stmt {
         elifs: Vec<(Expr, Vec<Stmt>)>,
         else_body: Option<Vec<Stmt>>,
     },
+    Match {
+        first: bool,
+        scrutinees: Vec<Expr>,
+        arms: Vec<MatchArm>,
+        default_body: Option<Vec<Stmt>>,
+    },
+    Try {
+        body: Vec<Stmt>,
+        /// `None` when `catch` is omitted (errors are swallowed).
+        catch: Option<TryCatch>,
+    },
     Break,
     Continue,
     Return(Option<Expr>),
+    Throw(Expr),
     Func {
         name: String,
         params: Vec<Param>,

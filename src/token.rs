@@ -24,6 +24,12 @@ pub enum TokenKind {
     And,
     Or,
     Not,
+    Match,
+    Case,
+    Default,
+    Try,
+    Catch,
+    Throw,
 
     // Literals & names
     Identifier(String),
@@ -46,6 +52,7 @@ pub enum TokenKind {
     Dot,
     Question,
     Arrow,
+    FatArrow,
     Newline,
     Eof,
 

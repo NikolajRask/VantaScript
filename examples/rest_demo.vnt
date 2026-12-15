@@ -1,0 +1,43 @@
+import rest from "rest"
+import random from "random"
+
+var hits = 0
+var app = rest.create()
+
+rest.get(app, "/", (req) => {
+  return {
+    status: 200,
+    body: "VantaScript rest — try GET /hello or POST /echo"
+  }
+})
+
+rest.get(app, "/hello", (req) => {
+  hits = hits + 1
+  return {
+    status: 200,
+    body: "hello #" + str(hits) + " from " + req.path
+  }
+})
+
+rest.get(app, "/random", (req) => {
+  hits = hits + 1
+  return {
+    status: 200,
+    body: str(random.int(0, 1000)* random.int(0, 1000))
+  }
+})
+
+rest.post(app, "/echo", (req) => {
+  return {
+    status: 200,
+    body: {
+      method: req.method,
+      path: req.path,
+      query: req.query,
+      body: req.body
+    }
+  }
+})
+
+print("listening on http://127.0.0.1:8080")
+rest.listen(app, 8080)

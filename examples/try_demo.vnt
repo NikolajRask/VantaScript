@@ -1,0 +1,38 @@
+# Try / catch / throw: bind error, bare catch, optional catch, and throw.
+
+print("--- catch(error) ---")
+try {
+  print(missing_name)
+} catch(error) {
+  print(error.message)
+  print(error.code)
+}
+
+print("--- bare catch ---")
+try {
+  print(also_missing)
+} catch {
+  print("handled without binding")
+}
+
+print("--- no catch (error ignored) ---")
+try {
+  print(still_missing)
+}
+print("continued after silent try")
+
+print("--- throw string ---")
+try {
+  throw "boom"
+} catch(error) {
+  print(error.message)
+  print(error.code)
+}
+
+print("--- throw object ---")
+try {
+  throw { message: "nope", code: "Custom" }
+} catch(error) {
+  print(error.message)
+  print(error.code)
+}

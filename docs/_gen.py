@@ -266,7 +266,7 @@ PAGES["guide/index.html"] = (
         <ul>
           <li>Strings, ints, floats, bools (<code>True</code>/<code>False</code>), <code>null</code>, arrays, tuples, objects</li>
           <li><code>interface</code> / <code>interface free</code>, optional type annotations (<code>any</code>)</li>
-          <li><code>var</code> / <code>const</code>, <code>func</code>, <code>for</code>, <code>while</code>, <code>if</code>/<code>elif</code>/<code>else</code></li>
+          <li><code>var</code> / <code>const</code>, <code>func</code>, <code>for</code>, <code>while</code>, <code>if</code>/<code>elif</code>/<code>else</code>, <code>match</code>, <code>try</code>/<code>catch</code>/<code>throw</code></li>
           <li><code>import</code> / <code>export</code> modules</li>
           <li>Builtins: <code>print</code>, <code>range</code>, <code>len</code>, <code>str</code>, <code>int</code>, <code>float</code>, <code>type</code>, <code>read</code>, <code>input</code></li>
           <li>Native stdlibs: <code>random</code>, <code>math</code>, <code>time</code></li>
@@ -609,10 +609,10 @@ var text = age &lt; 18 ? "Minor" : age &lt; 65 ? "Adult" : "Senior"</code></pre>
 
 PAGES["guide/control-flow.html"] = (
     "Control flow",
-    "If/elif/else, for and while loops, break and continue.",
+    "If/elif/else, match/case, try/catch/throw, for and while loops, break and continue.",
     """
         <h1>Control flow</h1>
-        <p class="lead">Conditions must be booleans — there is no truthiness coercion. Loop with <code>for</code> or <code>while</code>; exit early with <code>break</code> / <code>continue</code>.</p>
+        <p class="lead">Conditions must be booleans — there is no truthiness coercion. Loop with <code>for</code> or <code>while</code>; branch with <code>if</code> or <code>match</code>; handle runtime errors with <code>try</code> / <code>catch</code> / <code>throw</code>; exit early with <code>break</code> / <code>continue</code>.</p>
 
         <h2>If / elif / else</h2>
         <p>Conditions evaluate to <code>bool</code> — parentheses are optional (same as <code>while</code>).</p>
@@ -623,6 +623,29 @@ PAGES["guide/control-flow.html"] = (
 } else {
   print("neither")
 }</code></pre>
+
+        <h2>Match / case</h2>
+        <p>Match one or more values. Without <code>first</code>, every matching <code>case</code> body runs in order; <code>default</code> runs only when none matched. With <code>match first</code>, stop after the first hit. <code>return</code> / <code>break</code> / <code>continue</code> in a body also stop further arms.</p>
+        <pre class="vnt"><code>match value {
+  case value1 { print("one") }
+  case value2 { print("two") }
+  default { print("other") }
+}
+
+match first a, b {
+  case (1, 2) { print("exact") }
+  case (1, 2)? { print("soft: at least one positional hit") }
+  case (1, ?) { print("wildcard") }
+  case (?x, 1) { print(x) }   # capture with ?name
+  case sum(10) { print("sum") }
+  case multiply(10) { print("product") }
+  default { }
+}</code></pre>
+        <ul>
+          <li>Tuple patterns must match the number of scrutinees; <code>sum</code> / <code>multiply</code> apply to all values (ints/floats only, else the arm misses).</li>
+          <li>Bare names and expressions are equality checks; <code>?</code> is a wildcard; <code>?name</code> binds the scrutinee for that arm.</li>
+        </ul>
+        <div class="note">See <code>examples/match_demo.vnt</code>.</div>
 
         <h2>For</h2>
         <p>Iterate arrays or tuples (not strings directly — use indexing or convert first):</p>
@@ -653,6 +676,47 @@ while x iterate i {
   print(i)
   x = False
 }</code></pre>
+
+        <h2>Try / catch / throw</h2>
+        <p>Catch runtime errors from the <code>try</code> body. <code>catch</code> is optional — without it, the error is ignored and execution continues. Bind the error with <code>catch(name)</code>, or use bare <code>catch</code> when you do not need the value. Raise your own errors with <code>throw</code>.</p>
+        <pre class="vnt"><code>try {
+  print(missing)
+} catch(error) {
+  print(error.message)
+  print(error.code)   # "Error" for built-in failures
+}
+
+try {
+  throw "boom"
+} catch(error) {
+  print(error.message)
+}
+
+try {
+  throw { message: "nope", code: "Custom" }
+} catch(error) {
+  print(error.code)
+}
+
+try {
+  print(missing)
+} catch {
+  print("failed")
+}
+
+try {
+  print(missing)
+}
+print("still running")</code></pre>
+        <ul>
+          <li>The bound error is an object with <code>message</code> and <code>code</code>. Built-in failures use <code>code: "Error"</code>.</li>
+          <li><code>throw</code> takes an expression: a string becomes the message; an object may supply <code>message</code> and/or <code>code</code>; other values are stringified as the message.</li>
+          <li>The catch binding does not leak past the catch body.</li>
+          <li><code>break</code> / <code>continue</code> / <code>return</code> inside <code>try</code> are not errors and are not caught.</li>
+          <li>Errors raised inside a catch body propagate outward (a nested <code>try</code> can catch them).</li>
+          <li>Lex and parse errors happen before run time and cannot be caught.</li>
+        </ul>
+        <div class="note">See <code>examples/try_demo.vnt</code>.</div>
 
         <h2>Break / continue</h2>
         <pre class="vnt"><code>for i, item in list {
@@ -888,22 +952,38 @@ PAGES["examples.html"] = (
         <pre class="vnt"><code>print("Hello, World!")</code></pre>
 
         <h2>app.vnt</h2>
-        <p>A small end-to-end program: variables, a function, and a loop.</p>
-        <pre class="vnt"><code>func greet(name: string) -&gt; string {
-  return "Hello, " + name
+        <p>Entry-point guard with <code>__name__</code>.</p>
+        <pre class="vnt"><code>func main() {
+  print("hello from main")
 }
 
-var people: string[] = ["Vanta", "World"]
+if __name__ == "__main__":
+  main()</code></pre>
 
-for i, name in people {
-  print(i, greet(name))
+        <h2>match_demo.vnt</h2>
+        <p>Exact / soft tuples, wildcards, captures, <code>sum</code> / <code>multiply</code>, and <code>match first</code>.</p>
+        <pre class="vnt"><code>match x, y {
+  case (1, 2) { print("exact") }
+  case (1, 2)? { print("soft") }
+  case (?a, 2) { print(a) }
+  case sum(3) { print("sum") }
+  default { print("other") }
+}</code></pre>
+
+        <h2>try_demo.vnt</h2>
+        <p>Optional <code>catch</code>, bare <code>catch</code>, <code>catch(error)</code>, and <code>throw</code>.</p>
+        <pre class="vnt"><code>try {
+  throw "boom"
+} catch(error) {
+  print(error.message)
+  print(error.code)
 }
 
-var total = 0
-for n in range(1, 4) {
-  total += n
-}
-print("sum 1..3 =", total)</code></pre>
+try {
+  throw { message: "nope", code: "Custom" }
+} catch(error) {
+  print(error.code)
+}</code></pre>
 
         <h2>math_lib.vnt</h2>
         <pre class="vnt"><code>export func add(a, b) {

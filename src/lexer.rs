@@ -82,6 +82,9 @@ impl Lexer {
                     if self.peek() == Some('=') {
                         self.advance();
                         Token::new(TokenKind::EqualEqual, line, column)
+                    } else if self.peek() == Some('>') {
+                        self.advance();
+                        Token::new(TokenKind::FatArrow, line, column)
                     } else {
                         Token::new(TokenKind::Equal, line, column)
                     }
@@ -408,6 +411,12 @@ impl Lexer {
             "and" => TokenKind::And,
             "or" => TokenKind::Or,
             "not" => TokenKind::Not,
+            "match" => TokenKind::Match,
+            "case" => TokenKind::Case,
+            "default" => TokenKind::Default,
+            "try" => TokenKind::Try,
+            "catch" => TokenKind::Catch,
+            "throw" => TokenKind::Throw,
             "True" => TokenKind::Bool(true),
             "False" => TokenKind::Bool(false),
             "null" => TokenKind::Null,
@@ -472,6 +481,23 @@ mod tests {
         assert_eq!(tokens[2].kind, TokenKind::Comma);
         assert_eq!(tokens[3].kind, TokenKind::Identifier("item".to_string()));
         assert_eq!(tokens[4].kind, TokenKind::In);
+    }
+
+    #[test]
+    fn tokenizes_try_catch() {
+        let tokens = Lexer::new("try { } catch(error) { }").tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Try);
+        assert_eq!(tokens[3].kind, TokenKind::Catch);
+        assert_eq!(tokens[4].kind, TokenKind::LeftParen);
+        assert_eq!(tokens[5].kind, TokenKind::Identifier("error".to_string()));
+        assert_eq!(tokens[6].kind, TokenKind::RightParen);
+    }
+
+    #[test]
+    fn tokenizes_throw() {
+        let tokens = Lexer::new(r#"throw "boom""#).tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Throw);
+        assert_eq!(tokens[1].kind, TokenKind::String("boom".into()));
     }
 
     #[test]

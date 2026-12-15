@@ -1,0 +1,45 @@
+# Native stdlib module `rest` (implemented by the runtime).
+# Import:
+#   import rest from "rest"
+#   import * from "rest" as rest
+#
+# Create an app handle:
+# rest.create() -> object   # { id }
+#
+# Register exact-path routes (handler is a function / lambda):
+# rest.get(app, path: string, handler: function) -> null
+# rest.post(app, path: string, handler: function) -> null
+# rest.put(app, path: string, handler: function) -> null
+# rest.patch(app, path: string, handler: function) -> null
+# rest.delete(app, path: string, handler: function) -> null
+#
+# Start serving (blocks forever):
+# rest.listen(app, port: int) -> null
+# rest.listen(app, port: int, host: string) -> null
+#   Default host is "127.0.0.1".
+#
+# Handler request object:
+#   method: string
+#   path: string            # without ?query
+#   query: string           # raw query string (may be "")
+#   headers: object         # lowercased string -> string
+#   body: string
+#
+# Handler may return:
+#   string                  # 200 text/plain
+#   { status?, body?, headers? }
+#     status: int           # default 200
+#     body: string | object | array | null
+#       object/array bodies are JSON-encoded
+#     headers: object       # string -> string
+#   null                    # 204 empty
+#
+# Unmatched routes → 404. Handler errors / bad returns → 500 (server keeps running).
+#
+# Example:
+#   import rest from "rest"
+#   var app = rest.create()
+#   rest.get(app, "/hello", (req) => {
+#     return { status: 200, body: "hi" }
+#   })
+#   rest.listen(app, 8080)
