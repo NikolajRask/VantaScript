@@ -1,0 +1,8 @@
+import uuid from "uuid"
+import random from "random"
+
+random.seed(1)
+print(uuid.v4())
+print(uuid.nil())
+print(uuid.valid(uuid.nil()))
+print(uuid.valid("not-a-uuid"))

@@ -1,0 +1,36 @@
+# Native stdlib module `color` (implemented by the runtime).
+# Import:
+#   import color from "color"
+#   import * from "color" as color
+#
+# Build and convert 24-bit `0xRRGGBB` colors for `gui` / `graph`.
+# Channels are ints 0..=255. No alpha (framebuffer strips it).
+#
+# color.rgb(r: int, g: int, b: int) -> int
+#   pack channels into 0xRRGGBB
+#
+# color.hex(text: string) -> int
+#   parse "#RRGGBB" or "RRGGBB" (exactly 6 hex digits)
+#
+# color.to_hex(c) -> string
+#   "#rrggbb" lowercase; c is int or "#RRGGBB" string
+#
+# color.channels(c) -> object
+#   { r, g, b } channel ints
+#
+# color.lerp(a, b, t: float) -> int
+#   per-channel blend; t typically 0..1 (not clamped)
+#
+# color.letter(ch: string) -> int
+#   matplotlib letter: b g r c m y k w (same as graph)
+#
+# color.cycle(i: int) -> int
+#   tab10 palette color at i % 10
+#
+# Example:
+#   import color from "color"
+#   import gui from "gui"
+#   var green = color.rgb(34, 197, 94)
+#   print(color.to_hex(green))
+#   print(color.channels(green))
+#   print(color.lerp(0x000000, 0xffffff, 0.5))

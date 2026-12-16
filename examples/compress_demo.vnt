@@ -1,0 +1,9 @@
+import compress from "compress"
+
+var text = "hello hello hello hello hello hello hello hello hello hello hello hello"
+var gzipped = compress.gzip(text)
+print(compress.gunzip(gzipped))
+var zipped = compress.zlib(text)
+print(compress.unzlib(zipped))
+print(compress.ratio(text) < 1.0)
+print(compress.ratio(""))

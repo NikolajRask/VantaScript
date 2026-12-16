@@ -304,6 +304,34 @@ pub(crate) fn to_json(value: &Value) -> Result<serde_json::Value> {
             }
             Ok(serde_json::Value::Object(map))
         }
+        Value::Map { entries, .. } => {
+            let mut map = serde_json::Map::new();
+            let mut keys: Vec<_> = entries.keys().cloned().collect();
+            keys.sort_by(|a, b| match (a, b) {
+                (crate::interpreter::MapKey::Int(l), crate::interpreter::MapKey::Int(r)) => {
+                    l.cmp(r)
+                }
+                (
+                    crate::interpreter::MapKey::String(l),
+                    crate::interpreter::MapKey::String(r),
+                ) => l.cmp(r),
+                (crate::interpreter::MapKey::Int(_), crate::interpreter::MapKey::String(_)) => {
+                    std::cmp::Ordering::Less
+                }
+                (crate::interpreter::MapKey::String(_), crate::interpreter::MapKey::Int(_)) => {
+                    std::cmp::Ordering::Greater
+                }
+            });
+            for k in keys {
+                let key_str = match &k {
+                    crate::interpreter::MapKey::String(s) => s.clone(),
+                    crate::interpreter::MapKey::Int(n) => n.to_string(),
+                };
+                let v = entries.get(&k).unwrap();
+                map.insert(key_str, to_json(v)?);
+            }
+            Ok(serde_json::Value::Object(map))
+        }
         Value::Module(_) => Err(VantaError::new(
             "json.stringify: cannot encode module value",
             1,

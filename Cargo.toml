@@ -15,9 +15,13 @@ name = "vanta"
 path = "src/lib.rs"
 
 [dependencies]
+aes-gcm = "0.10"
 base64 = "0.22"
 chrono = { version = "0.4.46", features = ["clock"] }
 csv = "1"
+flate2 = "1"
+getrandom = "0.2"
+hmac = "0.12"
 image = { version = "0.25", default-features = false, features = ["png"] }
 md-5 = "0.10"
 minifb = "0.27"

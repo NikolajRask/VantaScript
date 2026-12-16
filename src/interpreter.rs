@@ -1,7 +1,7 @@
 use crate::ast::{
     AssignOp, AssignTarget, BinaryOp, BlueprintField, BlueprintMethod, BlueprintParent, CasePattern,
-    DataBlueprintField, ExportStarKind, Expr, ImportKind, MatchArm, Param, Program, Span, Stmt,
-    TryCatch, TypeExpr, Visibility,
+    DataBlueprintField, ExportStarKind, Expr, ImportKind, InterpPart, MatchArm, Param, Program,
+    Span, Stmt, TryCatch, TypeExpr, Visibility,
 };
 use crate::error::{Result, VantaError};
 use crate::lexer::Lexer;
@@ -13,6 +13,18 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum MapKey {
+    String(String),
+    Int(i64),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MapKeyKind {
+    String,
+    Int,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     String(String),
@@ -21,6 +33,10 @@ pub enum Value {
     Bool(bool),
     Array(Vec<Value>),
     Tuple(Vec<Value>),
+    Map {
+        entries: HashMap<MapKey, Value>,
+        key_kind: Option<MapKeyKind>,
+    },
     Object {
         fields: HashMap<String, Value>,
         interface_name: Option<String>,
@@ -31,6 +47,54 @@ pub enum Value {
     /// Runtime wrapper for values coerced to the `unknown` annotation (TS-like).
     Unknown(Box<Value>),
     Null,
+}
+
+pub(crate) fn map_key_kind(key: &MapKey) -> MapKeyKind {
+    match key {
+        MapKey::String(_) => MapKeyKind::String,
+        MapKey::Int(_) => MapKeyKind::Int,
+    }
+}
+
+pub(crate) fn map_key_to_value(key: &MapKey) -> Value {
+    match key {
+        MapKey::String(s) => Value::String(s.clone()),
+        MapKey::Int(n) => Value::Number(*n),
+    }
+}
+
+pub(crate) fn value_to_map_key(value: &Value) -> Result<MapKey> {
+    value.reject_unknown()?;
+    match value {
+        Value::String(s) => Ok(MapKey::String(s.clone())),
+        Value::Number(n) => Ok(MapKey::Int(*n)),
+        other => Err(VantaError::new(
+            format!(
+                "map key must be `string` or `int`, got `{}`",
+                other.type_name()
+            ),
+            1,
+            1,
+        )),
+    }
+}
+
+fn map_key_kind_name(kind: MapKeyKind) -> &'static str {
+    match kind {
+        MapKeyKind::String => "string",
+        MapKeyKind::Int => "int",
+    }
+}
+
+fn sorted_map_keys(entries: &HashMap<MapKey, Value>) -> Vec<MapKey> {
+    let mut keys: Vec<_> = entries.keys().cloned().collect();
+    keys.sort_by(|a, b| match (a, b) {
+        (MapKey::Int(l), MapKey::Int(r)) => l.cmp(r),
+        (MapKey::String(l), MapKey::String(r)) => l.cmp(r),
+        (MapKey::Int(_), MapKey::String(_)) => std::cmp::Ordering::Less,
+        (MapKey::String(_), MapKey::Int(_)) => std::cmp::Ordering::Greater,
+    });
+    keys
 }
 
 fn is_builtin_type_name(name: &str) -> bool {
@@ -112,6 +176,21 @@ impl Value {
                     .join(", ");
                 format!("({inner})")
             }
+            Value::Map { entries, .. } => {
+                let keys = sorted_map_keys(entries);
+                let inner = keys
+                    .iter()
+                    .map(|k| {
+                        format!(
+                            "{}: {}",
+                            map_key_to_value(k).display(),
+                            entries.get(k).unwrap().display()
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("map {{{inner}}}")
+            }
             Value::Object { fields, .. } => {
                 let mut keys: Vec<_> = fields.keys().cloned().collect();
                 keys.sort();
@@ -149,6 +228,26 @@ impl Value {
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!("({inner})")
+            }
+            Value::Map { entries, key_kind } => {
+                let key_name = match key_kind {
+                    Some(kind) => map_key_kind_name(*kind).to_string(),
+                    None => "any".to_string(),
+                };
+                let value_name = if entries.is_empty() {
+                    "any".to_string()
+                } else {
+                    let mut names: Vec<_> =
+                        entries.values().map(Value::type_name).collect();
+                    names.sort();
+                    names.dedup();
+                    if names.len() == 1 {
+                        names[0].clone()
+                    } else {
+                        "any".to_string()
+                    }
+                };
+                format!("map[{key_name}, {value_name}]")
             }
             Value::Object {
                 fields,
@@ -268,6 +367,10 @@ enum NativeModule {
     Csv,
     Base64,
     Hash,
+    Uuid,
+    Color,
+    Crypto,
+    Compress,
 }
 
 #[derive(Debug, Clone)]
@@ -523,6 +626,50 @@ impl ModuleData {
             native: Some(NativeModule::Hash),
         }
     }
+
+    fn native_uuid() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_uuid::uuid_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Uuid),
+        }
+    }
+
+    fn native_color() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_color::color_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Color),
+        }
+    }
+
+    fn native_crypto() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_crypto::crypto_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Crypto),
+        }
+    }
+
+    fn native_compress() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_compress::compress_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Compress),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -686,13 +833,20 @@ impl<W: Write> Interpreter<W> {
                 type_annotation,
                 initializer,
                 exported,
+                global,
                 ..
             } => {
                 let mut value = self.eval_expr(initializer)?;
                 if let Some(expected) = type_annotation {
                     value = self.coerce_to_type(name, expected, value)?;
                 }
-                self.declare_with_type(name.clone(), value, *mutable, type_annotation.clone())?;
+                self.declare_with_type(
+                    name.clone(),
+                    value,
+                    *mutable,
+                    type_annotation.clone(),
+                    *global,
+                )?;
                 if *exported {
                     self.explicit_exports.insert(name.clone());
                 }
@@ -720,10 +874,15 @@ impl<W: Write> Interpreter<W> {
                             AssignOp::Div => BinaryOp::Div,
                             AssignOp::Assign => unreachable!(),
                         };
-                        eval_binary(binary_op, &current, &rhs)?
+                        self.eval_binary_op(binary_op, &current, &rhs, None, None)?
                     }
                 };
                 self.assign_to_target(target, evaluated)?;
+                Ok(Flow::None)
+            }
+            Stmt::GlobalModify { name, value, .. } => {
+                let rhs = self.eval_expr(value)?;
+                self.assign_global(name, rhs)?;
                 Ok(Flow::None)
             }
             Stmt::Interface { name, free, fields } => {
@@ -931,6 +1090,32 @@ impl<W: Write> Interpreter<W> {
         body: &[Stmt],
     ) -> ExecResult {
         let collection = self.eval_expr(iterable)?;
+
+        if let Value::Map { entries, .. } = &collection {
+            let keys = sorted_map_keys(entries);
+            self.loop_depth += 1;
+            let result = (|| {
+                for key in keys {
+                    let key_value = map_key_to_value(&key);
+                    if let Some(name) = index_name {
+                        let value = entries.get(&key).cloned().unwrap();
+                        self.declare(name.to_string(), key_value, true)?;
+                        self.declare(item_name.to_string(), value, true)?;
+                    } else {
+                        self.declare(item_name.to_string(), key_value, true)?;
+                    }
+                    match self.exec_block(body)? {
+                        Flow::None | Flow::Continue => {}
+                        Flow::Break => break,
+                        Flow::Return(value) => return Ok(Flow::Return(value)),
+                    }
+                }
+                Ok(Flow::None)
+            })();
+            self.loop_depth -= 1;
+            return result;
+        }
+
         let items = self.collect_iterable(collection)?;
 
         self.loop_depth += 1;
@@ -1378,6 +1563,7 @@ impl<W: Write> Interpreter<W> {
             type_annotation: None,
             optional: false,
             variadic: false,
+            default: None,
         });
         for field in ancestor_data_fields.iter().chain(fields.iter()) {
             ctor_params.push(Param {
@@ -1385,6 +1571,7 @@ impl<W: Write> Interpreter<W> {
                 type_annotation: Some(field.type_annotation.clone()),
                 optional: field.optional,
                 variadic: false,
+                default: None,
             });
         }
 
@@ -1581,6 +1768,10 @@ impl<W: Write> Interpreter<W> {
             TypeExpr::Array(inner) => Ok(TypeExpr::Array(Box::new(
                 self.resolve_type_inner(inner, stack)?,
             ))),
+            TypeExpr::Map { key, value } => Ok(TypeExpr::Map {
+                key: Box::new(self.resolve_type_inner(key, stack)?),
+                value: Box::new(self.resolve_type_inner(value, stack)?),
+            }),
             TypeExpr::Tuple(parts) => {
                 let mut out = Vec::with_capacity(parts.len());
                 for part in parts {
@@ -1726,6 +1917,189 @@ impl<W: Write> Interpreter<W> {
             cur = bp.parent.as_deref();
         }
         None
+    }
+
+    /// Invoke a public blueprint magic method if present.
+    /// Returns `None` when the receiver is not a blueprint or the method is missing/private.
+    fn try_magic_method(
+        &mut self,
+        instance: &Value,
+        method_name: &str,
+        extra_args: Vec<Value>,
+    ) -> Option<Result<(Value, Value)>> {
+        let bp_name = match instance {
+            Value::Object {
+                blueprint_name: Some(name),
+                ..
+            } => name.clone(),
+            _ => return None,
+        };
+        let (owner, method) = self.find_method_def(&bp_name, method_name)?;
+        if method.visibility != Visibility::Public {
+            return None;
+        }
+        let mut values = Vec::with_capacity(extra_args.len() + 1);
+        values.push(instance.clone());
+        values.extend(extra_args);
+        let previous_bp = self.method_blueprint.replace(owner);
+        let result = self.invoke_blueprint_method(&method.function, values);
+        self.method_blueprint = previous_bp;
+        Some(result)
+    }
+
+    fn stringify_value(&mut self, value: &Value) -> Result<String> {
+        if let Some(result) = self.try_magic_method(value, "__str__", vec![]) {
+            return match result? {
+                (Value::String(s), _) => Ok(s),
+                (other, _) => Err(VantaError::new(
+                    format!(
+                        "`__str__` must return `string`, got `{}`",
+                        other.type_name()
+                    ),
+                    1,
+                    1,
+                )),
+            };
+        }
+        if let Some(result) = self.try_magic_method(value, "__repr__", vec![]) {
+            return match result? {
+                (Value::String(s), _) => Ok(s),
+                (other, _) => Err(VantaError::new(
+                    format!(
+                        "`__repr__` must return `string`, got `{}`",
+                        other.type_name()
+                    ),
+                    1,
+                    1,
+                )),
+            };
+        }
+        Ok(value.display())
+    }
+
+    fn eval_binary_op(
+        &mut self,
+        op: BinaryOp,
+        left: &Value,
+        right: &Value,
+        left_expr: Option<&Expr>,
+        right_expr: Option<&Expr>,
+    ) -> Result<Value> {
+        match op {
+            BinaryOp::EqualEqual | BinaryOp::BangEqual => {
+                let negate = matches!(op, BinaryOp::BangEqual);
+                if let Some(result) = self.try_magic_method(left, "__eq__", vec![right.clone()]) {
+                    let (ret, mutated) = result?;
+                    if let Some(expr) = left_expr {
+                        self.write_back_receiver(expr, mutated)?;
+                    }
+                    let eq = expect_magic_bool("__eq__", ret)?;
+                    return Ok(Value::Bool(if negate { !eq } else { eq }));
+                }
+                if let Some(result) = self.try_magic_method(right, "__eq__", vec![left.clone()]) {
+                    let (ret, mutated) = result?;
+                    if let Some(expr) = right_expr {
+                        self.write_back_receiver(expr, mutated)?;
+                    }
+                    let eq = expect_magic_bool("__eq__", ret)?;
+                    return Ok(Value::Bool(if negate { !eq } else { eq }));
+                }
+                let eq = values_equal(left.peel_unknown(), right.peel_unknown());
+                Ok(Value::Bool(if negate { !eq } else { eq }))
+            }
+            BinaryOp::Less => {
+                if let Some(result) = self.try_magic_method(left, "__lt__", vec![right.clone()]) {
+                    let (ret, mutated) = result?;
+                    if let Some(expr) = left_expr {
+                        self.write_back_receiver(expr, mutated)?;
+                    }
+                    return Ok(Value::Bool(expect_magic_bool("__lt__", ret)?));
+                }
+                eval_binary(op, left, right)
+            }
+            BinaryOp::Add => {
+                if let Some(result) = self.try_magic_method(left, "__add__", vec![right.clone()]) {
+                    let (ret, mutated) = result?;
+                    if let Some(expr) = left_expr {
+                        self.write_back_receiver(expr, mutated)?;
+                    }
+                    return Ok(ret);
+                }
+                left.reject_unknown()?;
+                right.reject_unknown()?;
+                match (left, right) {
+                    (Value::Number(l), Value::Number(r)) => Ok(Value::Number(l + r)),
+                    (Value::String(l), Value::String(r)) => {
+                        Ok(Value::String(format!("{l}{r}")))
+                    }
+                    (Value::String(l), r) => {
+                        let rs = self.stringify_value(r)?;
+                        Ok(Value::String(format!("{l}{rs}")))
+                    }
+                    (l, Value::String(r)) => {
+                        let ls = self.stringify_value(l)?;
+                        Ok(Value::String(format!("{ls}{r}")))
+                    }
+                    (l, r) if is_numeric(l) && is_numeric(r) => {
+                        let (lf, rf) = to_f64_pair(l, r);
+                        Ok(Value::Float(lf + rf))
+                    }
+                    _ => Err(VantaError::new(
+                        format!(
+                            "operator `+` requires numeric or string operands, got `{}` and `{}`",
+                            left.type_name(),
+                            right.type_name()
+                        ),
+                        1,
+                        1,
+                    )),
+                }
+            }
+            BinaryOp::In => {
+                if let Value::Map { entries, .. } = right {
+                    let key = value_to_map_key(left)?;
+                    return Ok(Value::Bool(entries.contains_key(&key)));
+                }
+                if let Some(result) =
+                    self.try_magic_method(right, "__contains__", vec![left.clone()])
+                {
+                    let (ret, mutated) = result?;
+                    if let Some(expr) = right_expr {
+                        self.write_back_receiver(expr, mutated)?;
+                    }
+                    return Ok(Value::Bool(expect_magic_bool("__contains__", ret)?));
+                }
+                Err(VantaError::new(
+                    format!(
+                        "operator `in` requires a map or a blueprint with `__contains__` on the right, got `{}`",
+                        right.type_name()
+                    ),
+                    1,
+                    1,
+                ))
+            }
+            _ => eval_binary(op, left, right),
+        }
+    }
+
+    fn builtin_len_value(&mut self, values: &[Value]) -> Result<Value> {
+        expect_arity("len", values, 1, 1)?;
+        if let Some(result) = self.try_magic_method(&values[0], "__len__", vec![]) {
+            return match result? {
+                (Value::Number(n), _) => Ok(Value::Number(n)),
+                (other, _) => Err(VantaError::new(
+                    format!("`__len__` must return `int`, got `{}`", other.type_name()),
+                    1,
+                    1,
+                )),
+            };
+        }
+        builtin_len(values)
+    }
+
+    fn builtin_str_value(&mut self, values: &[Value]) -> Result<Value> {
+        expect_arity("str", values, 1, 1)?;
+        Ok(Value::String(self.stringify_value(&values[0])?))
     }
 
     fn construct_blueprint(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
@@ -1966,6 +2340,48 @@ impl<W: Write> Interpreter<W> {
                     1,
                 )),
             },
+            TypeExpr::Map {
+                key: key_ty,
+                value: value_ty,
+            } => match value {
+                Value::Map { entries, .. } => {
+                    let expected_kind = map_key_kind_from_type(key_ty)?;
+                    let mut out = HashMap::new();
+                    for (key, entry_value) in entries {
+                        let actual_kind = map_key_kind(&key);
+                        if actual_kind != expected_kind {
+                            return Err(VantaError::new(
+                                format!(
+                                    "type mismatch for `{name}`: expected map key `{}`, got `{}`",
+                                    map_key_kind_name(expected_kind),
+                                    map_key_kind_name(actual_kind)
+                                ),
+                                1,
+                                1,
+                            ));
+                        }
+                        let coerced = self.coerce_to_type(
+                            &format!("{name}[{}]", map_key_to_value(&key).display()),
+                            value_ty,
+                            entry_value,
+                        )?;
+                        out.insert(key, coerced);
+                    }
+                    Ok(Value::Map {
+                        entries: out,
+                        key_kind: Some(expected_kind),
+                    })
+                }
+                other => Err(VantaError::new(
+                    format!(
+                        "type mismatch for `{name}`: expected `{}`, got `{}`",
+                        format_type(expected),
+                        other.type_name()
+                    ),
+                    1,
+                    1,
+                )),
+            },
             TypeExpr::Tuple(parts) => match value {
                 Value::Tuple(items) if items.len() == parts.len() => {
                     let mut coerced = Vec::with_capacity(items.len());
@@ -2121,6 +2537,25 @@ impl<W: Write> Interpreter<W> {
             (TypeExpr::Array(inner), Value::Array(items)) => {
                 items.iter().all(|item| self.type_matches(inner, item))
             }
+            (
+                TypeExpr::Map {
+                    key: key_ty,
+                    value: value_ty,
+                },
+                Value::Map { entries, key_kind },
+            ) => match map_key_kind_from_type(key_ty) {
+                Ok(expected_kind) => {
+                    let kind_ok = match key_kind {
+                        None => entries.is_empty(),
+                        Some(kind) => *kind == expected_kind,
+                    };
+                    kind_ok
+                        && entries
+                            .iter()
+                            .all(|(k, v)| map_key_kind(k) == expected_kind && self.type_matches(value_ty, v))
+                }
+                Err(_) => false,
+            },
             (TypeExpr::Tuple(parts), Value::Tuple(items)) => {
                 parts.len() == items.len()
                     && parts
@@ -2138,7 +2573,7 @@ impl<W: Write> Interpreter<W> {
     }
 
     fn declare(&mut self, name: String, value: Value, mutable: bool) -> Result<()> {
-        self.declare_with_type(name, value, mutable, None)
+        self.declare_with_type(name, value, mutable, None, false)
     }
 
     fn declare_with_type(
@@ -2147,8 +2582,15 @@ impl<W: Write> Interpreter<W> {
         value: Value,
         mutable: bool,
         declared_type: Option<TypeExpr>,
+        global: bool,
     ) -> Result<()> {
-        if let Some(existing) = self.binding_in_current_scope(&name) {
+        let force_global = global || self.function_depth == 0;
+        let existing = if force_global {
+            self.globals.get(&name)
+        } else {
+            self.binding_in_current_scope(&name)
+        };
+        if let Some(existing) = existing {
             if !existing.mutable {
                 return Err(VantaError::new(
                     format!("cannot redeclare const `{name}`"),
@@ -2163,12 +2605,44 @@ impl<W: Write> Interpreter<W> {
             mutable,
             declared_type,
         };
-        if self.function_depth > 0 {
-            self.locals.insert(name, binding);
-        } else {
+        if force_global {
             self.globals.insert(name, binding);
+        } else {
+            self.locals.insert(name, binding);
         }
         Ok(())
+    }
+
+    fn assign_global(&mut self, name: &str, value: Value) -> Result<()> {
+        let Some(binding) = self.globals.get(name) else {
+            return Err(VantaError::new(
+                format!("undefined variable `{name}`"),
+                1,
+                1,
+            ));
+        };
+        if !binding.mutable {
+            return Err(VantaError::new(
+                format!("cannot assign to const `{name}`"),
+                1,
+                1,
+            ));
+        }
+        let declared_type = binding.declared_type.clone();
+        let value = if let Some(expected) = &declared_type {
+            self.coerce_to_type(name, expected, value)?
+        } else {
+            value
+        };
+        if let Some(binding) = self.globals.get_mut(name) {
+            binding.value = value;
+            return Ok(());
+        }
+        Err(VantaError::new(
+            format!("undefined variable `{name}`"),
+            1,
+            1,
+        ))
     }
 
     fn assign(&mut self, name: &str, value: Value) -> Result<()> {
@@ -2233,6 +2707,11 @@ impl<W: Write> Interpreter<W> {
                 .cloned()
                 .ok_or_else(|| VantaError::new(format!("undefined variable `{name}`"), 1, 1)),
             AssignTarget::Member { object, field } => self.eval_member(object, field),
+            AssignTarget::Index { object, index } => {
+                let object_val = self.eval_expr(object)?;
+                let index_val = self.eval_expr(index)?;
+                index_value(&object_val, &index_val)
+            }
         }
     }
 
@@ -2243,7 +2722,200 @@ impl<W: Write> Interpreter<W> {
                 let (root, path) = member_assign_path(object, field)?;
                 self.assign_member_path(&root, &path, value)
             }
+            AssignTarget::Index { object, index } => {
+                let index_val = self.eval_expr(index)?;
+                self.assign_index_path(object, &index_val, value)
+            }
         }
+    }
+
+    fn assign_index_path(
+        &mut self,
+        object: &Expr,
+        index: &Value,
+        value: Value,
+    ) -> Result<()> {
+        let (root, path) = lvalue_path(object)?;
+        {
+            let binding = self.binding_mut(&root).ok_or_else(|| {
+                VantaError::new(format!("undefined variable `{root}`"), 1, 1)
+            })?;
+            if !binding.mutable {
+                return Err(VantaError::new(
+                    format!("cannot assign to const `{root}`"),
+                    1,
+                    1,
+                ));
+            }
+        }
+
+        enum Step {
+            Field(String),
+            Index(Value),
+        }
+        let mut steps: Vec<Step> = Vec::new();
+        for seg in &path {
+            match seg {
+                LValueSeg::Field(name) => steps.push(Step::Field(name.clone())),
+                LValueSeg::Index(expr) => steps.push(Step::Index(self.eval_expr(expr)?)),
+            }
+        }
+        steps.push(Step::Index(index.clone()));
+
+        let declared = self
+            .binding_mut(&root)
+            .map(|b| b.declared_type.clone())
+            .unwrap_or(None);
+
+        // Coerce when assigning into a top-level typed map: `var m: map[K,V]; m[k] = v`
+        let mut value = value;
+        if path.is_empty() {
+            if let Some(ty) = &declared {
+                if let Ok(TypeExpr::Map {
+                    key: key_ty,
+                    value: value_ty,
+                }) = self.resolve_type(ty)
+                {
+                    let key = value_to_map_key(index)?;
+                    let kind = map_key_kind(&key);
+                    let expected_kind = map_key_kind_from_type(&key_ty)?;
+                    if kind != expected_kind {
+                        return Err(VantaError::new(
+                            format!(
+                                "map key type mismatch: expected `{}`, got `{}`",
+                                map_key_kind_name(expected_kind),
+                                map_key_kind_name(kind)
+                            ),
+                            1,
+                            1,
+                        ));
+                    }
+                    value = self.coerce_to_type(
+                        &format!("{root}[{}]", index.display()),
+                        &value_ty,
+                        value,
+                    )?;
+                }
+            }
+        }
+
+        let binding = self.binding_mut(&root).ok_or_else(|| {
+            VantaError::new(format!("undefined variable `{root}`"), 1, 1)
+        })?;
+        let mut current = &mut binding.value;
+        let last = steps.len() - 1;
+        for (i, step) in steps.iter().enumerate() {
+            if i == last {
+                return match (current, step) {
+                    (Value::Map { entries, key_kind }, Step::Index(idx)) => {
+                        let key = value_to_map_key(idx)?;
+                        let kind = map_key_kind(&key);
+                        match key_kind {
+                            None => *key_kind = Some(kind),
+                            Some(existing) if *existing == kind => {}
+                            Some(existing) => {
+                                return Err(VantaError::new(
+                                    format!(
+                                        "map key type mismatch: expected `{}`, got `{}`",
+                                        map_key_kind_name(*existing),
+                                        map_key_kind_name(kind)
+                                    ),
+                                    1,
+                                    1,
+                                ));
+                            }
+                        }
+                        entries.insert(key, value);
+                        Ok(())
+                    }
+                    (Value::Array(items), Step::Index(idx)) => {
+                        let Value::Number(n) = idx else {
+                            return Err(VantaError::new(
+                                format!("index must be `int`, got `{}`", idx.type_name()),
+                                1,
+                                1,
+                            ));
+                        };
+                        if *n < 0 {
+                            return Err(VantaError::new("index out of bounds", 1, 1));
+                        }
+                        let idx_usize = *n as usize;
+                        if idx_usize >= items.len() {
+                            return Err(VantaError::new(
+                                format!(
+                                    "index {n} out of bounds for length {}",
+                                    items.len()
+                                ),
+                                1,
+                                1,
+                            ));
+                        }
+                        items[idx_usize] = value;
+                        Ok(())
+                    }
+                    (other, _) => Err(VantaError::new(
+                        format!("cannot index-assign into `{}`", other.type_name()),
+                        1,
+                        1,
+                    )),
+                };
+            }
+            current = match step {
+                Step::Field(field) => match current {
+                    Value::Object { fields, .. } => fields.get_mut(field).ok_or_else(|| {
+                        VantaError::new(format!("object has no field `{field}`"), 1, 1)
+                    })?,
+                    other => {
+                        return Err(VantaError::new(
+                            format!("cannot set field on `{}`", other.type_name()),
+                            1,
+                            1,
+                        ));
+                    }
+                },
+                Step::Index(idx) => match current {
+                    Value::Map { entries, .. } => {
+                        let key = value_to_map_key(idx)?;
+                        entries.get_mut(&key).ok_or_else(|| {
+                            VantaError::new(
+                                format!("map has no key `{}`", idx.display()),
+                                1,
+                                1,
+                            )
+                        })?
+                    }
+                    Value::Array(items) => {
+                        let Value::Number(n) = idx else {
+                            return Err(VantaError::new(
+                                format!("index must be `int`, got `{}`", idx.type_name()),
+                                1,
+                                1,
+                            ));
+                        };
+                        if *n < 0 {
+                            return Err(VantaError::new("index out of bounds", 1, 1));
+                        }
+                        let idx_usize = *n as usize;
+                        let len = items.len();
+                        items.get_mut(idx_usize).ok_or_else(|| {
+                            VantaError::new(
+                                format!("index {n} out of bounds for length {len}"),
+                                1,
+                                1,
+                            )
+                        })?
+                    }
+                    other => {
+                        return Err(VantaError::new(
+                            format!("cannot index into `{}`", other.type_name()),
+                            1,
+                            1,
+                        ));
+                    }
+                },
+            };
+        }
+        Err(VantaError::new("invalid index assignment path", 1, 1))
     }
 
     fn assign_member_path(
@@ -2473,6 +3145,19 @@ impl<W: Write> Interpreter<W> {
     fn eval_expr(&mut self, expr: &Expr) -> Result<Value> {
         match expr {
             Expr::String(s) => Ok(Value::String(s.clone())),
+            Expr::Interpolated(parts) => {
+                let mut out = String::new();
+                for part in parts {
+                    match part {
+                        InterpPart::Text(text) => out.push_str(text),
+                        InterpPart::Expr(inner) => {
+                            let value = self.eval_expr(inner)?;
+                            out.push_str(&self.stringify_value(&value)?);
+                        }
+                    }
+                }
+                Ok(Value::String(out))
+            }
             Expr::Number(n) => Ok(Value::Number(*n)),
             Expr::Float(n) => Ok(Value::Float(*n)),
             Expr::Bool(b) => Ok(Value::Bool(*b)),
@@ -2542,6 +3227,42 @@ impl<W: Write> Interpreter<W> {
                     blueprint_name: None,
                 })
             }
+            Expr::Map { entries } => {
+                let mut map = HashMap::new();
+                let mut key_kind: Option<MapKeyKind> = None;
+                for (key_expr, value_expr) in entries {
+                    let key_val = self.eval_expr(key_expr)?;
+                    let key = value_to_map_key(&key_val)?;
+                    let kind = map_key_kind(&key);
+                    match key_kind {
+                        None => key_kind = Some(kind),
+                        Some(existing) if existing == kind => {}
+                        Some(existing) => {
+                            return Err(VantaError::new(
+                                format!(
+                                    "map key type mismatch: expected `{}`, got `{}`",
+                                    map_key_kind_name(existing),
+                                    map_key_kind_name(kind)
+                                ),
+                                1,
+                                1,
+                            ));
+                        }
+                    }
+                    if map.contains_key(&key) {
+                        return Err(VantaError::new(
+                            format!("duplicate map key `{}`", key_val.display()),
+                            1,
+                            1,
+                        ));
+                    }
+                    map.insert(key, self.eval_expr(value_expr)?);
+                }
+                Ok(Value::Map {
+                    entries: map,
+                    key_kind,
+                })
+            }
             Expr::Index { object, index } => {
                 let object_val = self.eval_expr(object)?;
                 let index_val = self.eval_expr(index)?;
@@ -2565,10 +3286,17 @@ impl<W: Write> Interpreter<W> {
                     let right_val = self.eval_expr(right)?;
                     Ok(Value::Bool(right_val.as_bool()?))
                 }
+                BinaryOp::NullCoalesce => {
+                    let left_val = self.eval_expr(left)?;
+                    if !matches!(left_val.peel_unknown(), Value::Null) {
+                        return Ok(left_val);
+                    }
+                    self.eval_expr(right)
+                }
                 _ => {
                     let left_val = self.eval_expr(left)?;
                     let right_val = self.eval_expr(right)?;
-                    eval_binary(*op, &left_val, &right_val)
+                    self.eval_binary_op(*op, &left_val, &right_val, Some(left), Some(right))
                 }
             },
             Expr::Ternary {
@@ -2583,10 +3311,14 @@ impl<W: Write> Interpreter<W> {
                 }
             }
             Expr::Call { callee, args } => self.eval_call(callee, args),
-            Expr::Lambda { params, body } => Ok(Value::Function(Rc::new(FunctionObject {
+            Expr::Lambda {
+                params,
+                return_type,
+                body,
+            } => Ok(Value::Function(Rc::new(FunctionObject {
                 name: "<lambda>".to_string(),
                 params: params.clone(),
-                return_type: None,
+                return_type: return_type.clone(),
                 body: body.clone(),
             }))),
             Expr::SuperCall { method, args } => self.eval_super_call(method.as_deref(), args),
@@ -2707,6 +3439,14 @@ impl<W: Write> Interpreter<W> {
                         && crate::stdlib_base64::is_base64_function(field)
                     || matches!(module.native, Some(NativeModule::Hash))
                         && crate::stdlib_hash::is_hash_function(field)
+                    || matches!(module.native, Some(NativeModule::Uuid))
+                        && crate::stdlib_uuid::is_uuid_function(field)
+                    || matches!(module.native, Some(NativeModule::Color))
+                        && crate::stdlib_color::is_color_function(field)
+                    || matches!(module.native, Some(NativeModule::Crypto))
+                        && crate::stdlib_crypto::is_crypto_function(field)
+                    || matches!(module.native, Some(NativeModule::Compress))
+                        && crate::stdlib_compress::is_compress_function(field)
                 {
                     return Err(VantaError::new(
                         format!("`{field}` is a function; call it with `()`"),
@@ -2780,7 +3520,19 @@ impl<W: Write> Interpreter<W> {
                         for arg in args {
                             values.push(self.eval_expr(arg)?);
                         }
-                        crate::stdlib_array::call_array_method(&items, field, &values)
+                        match field.as_str() {
+                            "map" | "filter" | "reduce" | "find" | "any" | "all" => {
+                                self.call_array_fp(&items, field, values)
+                            }
+                            _ => crate::stdlib_array::call_array_method(&items, field, &values),
+                        }
+                    }
+                    Value::Map { entries, key_kind } => {
+                        let mut values = Vec::with_capacity(args.len());
+                        for arg in args {
+                            values.push(self.eval_expr(arg)?);
+                        }
+                        crate::stdlib_map::call_map_method(&entries, key_kind, field, &values)
                     }
                     Value::Object { .. } => {
                         if let Value::Object {
@@ -2847,13 +3599,38 @@ impl<W: Write> Interpreter<W> {
             other => {
                 let callee_val = self.eval_expr(other)?;
                 callee_val.reject_unknown()?;
-                match callee_val {
+                match &callee_val {
                     Value::Function(function) => {
+                        let function = Rc::clone(function);
                         let mut values = Vec::with_capacity(args.len());
                         for arg in args {
                             values.push(self.eval_expr(arg)?);
                         }
                         self.invoke_function_with_values(&function.name, &function, values)
+                    }
+                    Value::Object {
+                        blueprint_name: Some(_),
+                        ..
+                    } => {
+                        let mut values = Vec::with_capacity(args.len());
+                        for arg in args {
+                            values.push(self.eval_expr(arg)?);
+                        }
+                        if let Some(result) = self.try_magic_method(&callee_val, "__call__", values)
+                        {
+                            let (returned, mutated_this) = result?;
+                            self.write_back_receiver(other, mutated_this)?;
+                            Ok(returned)
+                        } else {
+                            Err(VantaError::new(
+                                format!(
+                                    "cannot call value of type `{}`",
+                                    callee_val.type_name()
+                                ),
+                                1,
+                                1,
+                            ))
+                        }
                     }
                     other => Err(VantaError::new(
                         format!("cannot call value of type `{}`", other.type_name()),
@@ -3067,6 +3844,45 @@ impl<W: Write> Interpreter<W> {
             return crate::stdlib_hash::call_hash(field, &values, &self.file_path);
         }
 
+        if let Some(NativeModule::Uuid) = native {
+            if !crate::stdlib_uuid::is_uuid_function(field) {
+                return Err(VantaError::new(
+                    format!("cannot call `{field}`; it is a value, not a function"),
+                    1,
+                    1,
+                ));
+            }
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_uuid::call_uuid(&mut self.rng.borrow_mut(), field, &values);
+        }
+
+        if let Some(NativeModule::Color) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_color::call_color(field, &values);
+        }
+
+        if let Some(NativeModule::Crypto) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_crypto::call_crypto(field, &values);
+        }
+
+        if let Some(NativeModule::Compress) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_compress::call_compress(field, &values);
+        }
+
         let function = {
             let cache = self.modules.borrow();
             let module = cache.modules.get(module_key).ok_or_else(|| {
@@ -3105,9 +3921,30 @@ impl<W: Write> Interpreter<W> {
         }
 
         if let Some(value) = self.lookup(callee) {
-            return match value.clone() {
+            let value = value.clone();
+            return match &value {
                 Value::Function(function) => {
+                    let function = Rc::clone(function);
                     self.invoke_function_with_values(callee, &function, values)
+                }
+                Value::Object {
+                    blueprint_name: Some(_),
+                    ..
+                } => {
+                    if let Some(result) = self.try_magic_method(&value, "__call__", values) {
+                        let (returned, mutated_this) = result?;
+                        self.write_back_receiver(
+                            &Expr::Identifier(callee.to_string()),
+                            mutated_this,
+                        )?;
+                        Ok(returned)
+                    } else {
+                        Err(VantaError::new(
+                            format!("cannot call value of type `{}`", value.type_name()),
+                            1,
+                            1,
+                        ))
+                    }
                 }
                 other => Err(VantaError::new(
                     format!("cannot call value of type `{}`", other.type_name()),
@@ -3129,18 +3966,18 @@ impl<W: Write> Interpreter<W> {
     fn eval_builtin(&mut self, callee: &str, values: &[Value]) -> Result<Option<Value>> {
         match callee {
             "print" => {
-                let line = values
-                    .iter()
-                    .map(Value::display)
-                    .collect::<Vec<_>>()
-                    .join(" ");
+                let mut parts = Vec::with_capacity(values.len());
+                for value in values {
+                    parts.push(self.stringify_value(value)?);
+                }
+                let line = parts.join(" ");
                 writeln!(self.out.borrow_mut(), "{line}")
                     .map_err(|e| VantaError::new(format!("failed to write output: {e}"), 1, 1))?;
                 Ok(Some(Value::Null))
             }
             "range" => Ok(Some(builtin_range(values)?)),
-            "len" => Ok(Some(builtin_len(values)?)),
-            "str" => Ok(Some(builtin_str(values)?)),
+            "len" => Ok(Some(self.builtin_len_value(values)?)),
+            "str" => Ok(Some(self.builtin_str_value(values)?)),
             "int" => Ok(Some(builtin_int(values)?)),
             "float" => Ok(Some(builtin_float(values)?)),
             "type" => Ok(Some(builtin_type(values)?)),
@@ -3236,6 +4073,129 @@ impl<W: Write> Interpreter<W> {
         args: Vec<Value>,
     ) -> Result<Value> {
         self.invoke_function_with_values(&function.name, function, args)
+    }
+
+    fn call_array_fp(
+        &mut self,
+        receiver: &[Value],
+        name: &str,
+        values: Vec<Value>,
+    ) -> Result<Value> {
+        match name {
+            "map" => self.array_fp_map(receiver, &values),
+            "filter" => self.array_fp_filter(receiver, &values),
+            "reduce" => self.array_fp_reduce(receiver, &values),
+            "find" => self.array_fp_find(receiver, &values),
+            "any" => self.array_fp_any(receiver, &values),
+            "all" => self.array_fp_all(receiver, &values),
+            other => Err(VantaError::new(
+                format!("`{other}` is not a method on `array`"),
+                1,
+                1,
+            )),
+        }
+    }
+
+    fn array_fp_take_fn(method: &str, values: &[Value]) -> Result<Rc<FunctionObject>> {
+        expect_arity(method, values, 1, 1)?;
+        match &values[0] {
+            Value::Function(f) => Ok(Rc::clone(f)),
+            other => Err(VantaError::new(
+                format!(
+                    "`{method}` expected function, got `{}`",
+                    other.type_name()
+                ),
+                1,
+                1,
+            )),
+        }
+    }
+
+    fn array_fp_expect_bool(method: &str, value: Value) -> Result<bool> {
+        match value {
+            Value::Bool(b) => Ok(b),
+            other => Err(VantaError::new(
+                format!(
+                    "`{method}` callback must return `bool`, got `{}`",
+                    other.type_name()
+                ),
+                1,
+                1,
+            )),
+        }
+    }
+
+    fn array_fp_map(&mut self, receiver: &[Value], values: &[Value]) -> Result<Value> {
+        let function = Self::array_fp_take_fn("map", values)?;
+        let mut out = Vec::with_capacity(receiver.len());
+        for item in receiver {
+            out.push(self.call_function(&function, vec![item.clone()])?);
+        }
+        Ok(Value::Array(out))
+    }
+
+    fn array_fp_filter(&mut self, receiver: &[Value], values: &[Value]) -> Result<Value> {
+        let function = Self::array_fp_take_fn("filter", values)?;
+        let mut out = Vec::new();
+        for item in receiver {
+            let pred = self.call_function(&function, vec![item.clone()])?;
+            if Self::array_fp_expect_bool("filter", pred)? {
+                out.push(item.clone());
+            }
+        }
+        Ok(Value::Array(out))
+    }
+
+    fn array_fp_reduce(&mut self, receiver: &[Value], values: &[Value]) -> Result<Value> {
+        expect_arity("reduce", values, 2, 2)?;
+        let function = match &values[0] {
+            Value::Function(f) => Rc::clone(f),
+            other => {
+                return Err(VantaError::new(
+                    format!("`reduce` expected function, got `{}`", other.type_name()),
+                    1,
+                    1,
+                ));
+            }
+        };
+        let mut acc = values[1].clone();
+        for item in receiver {
+            acc = self.call_function(&function, vec![acc, item.clone()])?;
+        }
+        Ok(acc)
+    }
+
+    fn array_fp_find(&mut self, receiver: &[Value], values: &[Value]) -> Result<Value> {
+        let function = Self::array_fp_take_fn("find", values)?;
+        for item in receiver {
+            let pred = self.call_function(&function, vec![item.clone()])?;
+            if Self::array_fp_expect_bool("find", pred)? {
+                return Ok(item.clone());
+            }
+        }
+        Ok(Value::Null)
+    }
+
+    fn array_fp_any(&mut self, receiver: &[Value], values: &[Value]) -> Result<Value> {
+        let function = Self::array_fp_take_fn("any", values)?;
+        for item in receiver {
+            let pred = self.call_function(&function, vec![item.clone()])?;
+            if Self::array_fp_expect_bool("any", pred)? {
+                return Ok(Value::Bool(true));
+            }
+        }
+        Ok(Value::Bool(false))
+    }
+
+    fn array_fp_all(&mut self, receiver: &[Value], values: &[Value]) -> Result<Value> {
+        let function = Self::array_fp_take_fn("all", values)?;
+        for item in receiver {
+            let pred = self.call_function(&function, vec![item.clone()])?;
+            if !Self::array_fp_expect_bool("all", pred)? {
+                return Ok(Value::Bool(false));
+            }
+        }
+        Ok(Value::Bool(true))
     }
 
     fn invoke_function(
@@ -3360,6 +4320,18 @@ impl<W: Write> Interpreter<W> {
             let value = if arg_index < values.len() {
                 let value = values[arg_index].clone();
                 arg_index += 1;
+                if let Some(expected) = &param.type_annotation {
+                    self.coerce_to_type(
+                        &format!("{callee}.{}", param.name),
+                        expected,
+                        value,
+                    )?
+                } else {
+                    value
+                }
+            } else if let Some(default_expr) = &param.default {
+                // Call-time evaluation so defaults can reference earlier params.
+                let value = self.eval_expr(default_expr)?;
                 if let Some(expected) = &param.type_annotation {
                     self.coerce_to_type(
                         &format!("{callee}.{}", param.name),
@@ -3501,6 +4473,10 @@ impl<W: Write> Interpreter<W> {
             crate::stdlib_csv::CSV_MODULE_KEY => ModuleData::native_csv(),
             crate::stdlib_base64::BASE64_MODULE_KEY => ModuleData::native_base64(),
             crate::stdlib_hash::HASH_MODULE_KEY => ModuleData::native_hash(),
+            crate::stdlib_uuid::UUID_MODULE_KEY => ModuleData::native_uuid(),
+            crate::stdlib_color::COLOR_MODULE_KEY => ModuleData::native_color(),
+            crate::stdlib_crypto::CRYPTO_MODULE_KEY => ModuleData::native_crypto(),
+            crate::stdlib_compress::COMPRESS_MODULE_KEY => ModuleData::native_compress(),
             _ => {
                 return Err(VantaError::new(
                     format!("unknown stdlib module `{import_path}`"),
@@ -3606,6 +4582,10 @@ fn native_stdlib_key(import_path: &str) -> Option<&'static str> {
         "csv" => Some(crate::stdlib_csv::CSV_MODULE_KEY),
         "base64" => Some(crate::stdlib_base64::BASE64_MODULE_KEY),
         "hash" => Some(crate::stdlib_hash::HASH_MODULE_KEY),
+        "uuid" => Some(crate::stdlib_uuid::UUID_MODULE_KEY),
+        "color" => Some(crate::stdlib_color::COLOR_MODULE_KEY),
+        "crypto" => Some(crate::stdlib_crypto::CRYPTO_MODULE_KEY),
+        "compress" => Some(crate::stdlib_compress::COMPRESS_MODULE_KEY),
         _ => None,
     }
 }
@@ -3688,7 +4668,11 @@ fn exported_names(module: &ModuleData) -> HashSet<String> {
                 | NativeModule::Regex
                 | NativeModule::Csv
                 | NativeModule::Base64
-                | NativeModule::Hash,
+                | NativeModule::Hash
+                | NativeModule::Uuid
+                | NativeModule::Color
+                | NativeModule::Crypto
+                | NativeModule::Compress,
         )
     ) {
         return module.explicit_exports.clone();
@@ -3798,18 +4782,17 @@ fn builtin_len(values: &[Value]) -> Result<Value> {
     expect_arity("len", values, 1, 1)?;
     match &values[0] {
         Value::Array(items) | Value::Tuple(items) => Ok(Value::Number(items.len() as i64)),
+        Value::Map { entries, .. } => Ok(Value::Number(entries.len() as i64)),
         Value::String(s) => Ok(Value::Number(s.chars().count() as i64)),
         other => Err(VantaError::new(
-            format!("`len` requires array, tuple, or string, got `{}`", other.type_name()),
+            format!(
+                "`len` requires array, tuple, map, or string, got `{}`",
+                other.type_name()
+            ),
             1,
             1,
         )),
     }
-}
-
-fn builtin_str(values: &[Value]) -> Result<Value> {
-    expect_arity("str", values, 1, 1)?;
-    Ok(Value::String(values[0].display()))
 }
 
 fn builtin_int(values: &[Value]) -> Result<Value> {
@@ -3889,9 +4872,75 @@ fn member_assign_path(object: &Expr, field: &str) -> Result<(String, Vec<String>
     }
 }
 
+enum LValueSeg {
+    Field(String),
+    Index(Expr),
+}
+
+fn lvalue_path(object: &Expr) -> Result<(String, Vec<LValueSeg>)> {
+    let mut path = Vec::new();
+    let mut current = object;
+    loop {
+        match current {
+            Expr::Identifier(name) => {
+                path.reverse();
+                return Ok((name.clone(), path));
+            }
+            Expr::Member {
+                object: inner,
+                field,
+            } => {
+                path.push(LValueSeg::Field(field.clone()));
+                current = inner;
+            }
+            Expr::Index {
+                object: inner,
+                index,
+            } => {
+                path.push(LValueSeg::Index((**index).clone()));
+                current = inner;
+            }
+            _ => {
+                return Err(VantaError::new(
+                    "index assignment target must start with a variable",
+                    1,
+                    1,
+                ));
+            }
+        }
+    }
+}
+
+fn map_key_kind_from_type(ty: &TypeExpr) -> Result<MapKeyKind> {
+    match ty {
+        TypeExpr::Named(name) if name == "string" => Ok(MapKeyKind::String),
+        TypeExpr::Named(name) if name == "int" => Ok(MapKeyKind::Int),
+        other => Err(VantaError::new(
+            format!(
+                "map key type must be `string` or `int`, got `{}`",
+                format_type(other)
+            ),
+            1,
+            1,
+        )),
+    }
+}
+
 fn index_value(object: &Value, index: &Value) -> Result<Value> {
     object.reject_unknown()?;
     index.reject_unknown()?;
+
+    if let Value::Map { entries, .. } = object {
+        let key = value_to_map_key(index)?;
+        return entries.get(&key).cloned().ok_or_else(|| {
+            VantaError::new(
+                format!("map has no key `{}`", index.display()),
+                1,
+                1,
+            )
+        });
+    }
+
     let Value::Number(i) = index else {
         return Err(VantaError::new(
             format!("index must be `int`, got `{}`", index.type_name()),
@@ -3930,9 +4979,23 @@ fn index_value(object: &Value, index: &Value) -> Result<Value> {
     }
 }
 
+fn expect_magic_bool(method: &str, value: Value) -> Result<bool> {
+    match value {
+        Value::Bool(b) => Ok(b),
+        other => Err(VantaError::new(
+            format!("`{method}` must return `bool`, got `{}`", other.type_name()),
+            1,
+            1,
+        )),
+    }
+}
+
 fn eval_binary(op: BinaryOp, left: &Value, right: &Value) -> Result<Value> {
     match op {
-        BinaryOp::And | BinaryOp::Or => unreachable!("logical ops are short-circuited in eval_expr"),
+        BinaryOp::And | BinaryOp::Or | BinaryOp::NullCoalesce => {
+            unreachable!("logical/nullish ops are short-circuited in eval_expr")
+        }
+        BinaryOp::In => unreachable!("`in` is handled in eval_binary_op"),
         BinaryOp::EqualEqual => {
             Ok(Value::Bool(values_equal(left.peel_unknown(), right.peel_unknown())))
         }
@@ -4176,8 +5239,10 @@ fn op_symbol(op: BinaryOp) -> &'static str {
         BinaryOp::GreaterEqual => ">=",
         BinaryOp::Less => "<",
         BinaryOp::LessEqual => "<=",
+        BinaryOp::In => "in",
         BinaryOp::And => "and",
         BinaryOp::Or => "or",
+        BinaryOp::NullCoalesce => "??",
         BinaryOp::Add => "+",
         BinaryOp::Sub => "-",
         BinaryOp::Mul => "*",
@@ -4192,6 +5257,9 @@ fn format_type(ty: &TypeExpr) -> String {
     match ty {
         TypeExpr::Named(name) => name.clone(),
         TypeExpr::Array(inner) => format!("{}[]", format_type(inner)),
+        TypeExpr::Map { key, value } => {
+            format!("map[{}, {}]", format_type(key), format_type(value))
+        }
         TypeExpr::Tuple(parts) => {
             let inner = parts.iter().map(format_type).collect::<Vec<_>>().join(", ");
             format!("({inner})")
@@ -4284,6 +5352,69 @@ const x: string = "Test"
 x = "Nope"
 "#;
         assert!(run_err(source).contains("cannot assign to const `x`"));
+    }
+
+    #[test]
+    fn global_var_and_const_from_function() {
+        let source = r#"
+func setup() {
+  global var x = 10
+  global const y = 20
+}
+setup()
+print(x, y)
+"#;
+        assert_eq!(run(source), "10 20\n");
+    }
+
+    #[test]
+    fn global_modify_updates_global_not_local() {
+        let source = r#"
+var x = 1
+func bump() {
+  var x = 99
+  global modify x = 2
+  print(x)
+}
+bump()
+print(x)
+"#;
+        assert_eq!(run(source), "99\n2\n");
+    }
+
+    #[test]
+    fn global_modify_undefined() {
+        let source = r#"
+func f() {
+  global modify missing = 1
+}
+f()
+"#;
+        assert!(run_err(source).contains("undefined variable `missing`"));
+    }
+
+    #[test]
+    fn global_modify_const() {
+        let source = r#"
+const x = 1
+func f() {
+  global modify x = 2
+}
+f()
+"#;
+        assert!(run_err(source).contains("cannot assign to const `x`"));
+    }
+
+    #[test]
+    fn global_const_cannot_redeclare() {
+        let source = r#"
+const x = 1
+func f() {
+  global const x = 2
+}
+f()
+"#;
+        assert!(run_err(source).contains("cannot redeclare const `x`"));
     }
 
     #[test]
@@ -4646,6 +5777,27 @@ print(False ? boom() : "no")
     }
 
     #[test]
+    fn nullish_coalescing() {
+        let source = r#"
+print(null ?? 10)
+print(0 ?? 10)
+print(False ?? True)
+print("hi" ?? "bye")
+print((null ?? null) ?? "fallback")
+func boom() {
+  print("boom")
+  return 1
+}
+print(5 ?? boom())
+print(null ?? boom())
+"#;
+        assert_eq!(
+            run(source),
+            "10\n0\nFalse\nhi\nfallback\n5\nboom\n1\n"
+        );
+    }
+
+    #[test]
     fn while_with_comparison() {
         let source = r#"
 var n: int = 0
@@ -4700,6 +5852,56 @@ print(greet("Ada"))
 print(greet("Ada", "Dr"))
 "#;
         assert_eq!(run(source), "Ada\nDr\n");
+    }
+
+    #[test]
+    fn default_param_values() {
+        let source = r#"
+func hello(title = "Hi", name: string = "world") {
+  return title + ", " + name
+}
+print(hello())
+print(hello("Hello"))
+print(hello("Hey", "Ada"))
+
+func pair(a, b = a) {
+  return str(a) + ":" + str(b)
+}
+print(pair(3))
+print(pair(3, 9))
+
+print(((x = 1) => x + 1)())
+print(((x = 1) => x + 1)(10))
+"#;
+        assert_eq!(
+            run(source),
+            "Hi, world\nHello, world\nHey, Ada\n3:3\n3:9\n2\n11\n"
+        );
+
+        let parse_err = |src: &str| {
+            Parser::new(Lexer::new(src).tokenize().unwrap())
+                .parse()
+                .unwrap_err()
+                .message
+        };
+        assert!(parse_err(
+            r#"
+func bad(title? = "Hi") { return title }
+"#
+        )
+        .contains("cannot also have a default"));
+        assert!(parse_err(
+            r#"
+func bad(args* = []) { }
+"#
+        )
+        .contains("variadic parameter cannot have a default"));
+        assert!(parse_err(
+            r#"
+func bad(a = 1, b) { }
+"#
+        )
+        .contains("required parameter cannot follow an optional"));
     }
 
     #[test]
@@ -4764,6 +5966,45 @@ print("a"+True)
 print("n="+null)
 "#;
         assert_eq!(run(source), "Choose an option:1\n2x\naTrue\nn=null\n");
+    }
+
+    #[test]
+    fn string_interpolation_basic() {
+        let source = r#"
+var name = "Vanta"
+print(f"Hello, {name}!")
+print(f"sum={1 + 2}")
+print(f"literal {{braces}}")
+print("plain {name}")
+"#;
+        assert_eq!(
+            run(source),
+            "Hello, Vanta!\nsum=3\nliteral {braces}\nplain {name}\n"
+        );
+    }
+
+    #[test]
+    fn string_interpolation_coerces_like_plus() {
+        let source = r#"
+print(f"n={1}")
+print(f"b={True}")
+print(f"z={null}")
+"#;
+        assert_eq!(run(source), "n=1\nb=True\nz=null\n");
+    }
+
+    #[test]
+    fn string_interpolation_uses_str_method() {
+        let source = r#"
+blueprint Box {
+  public var n: int = 0
+  public func constructor(this, n: int) { this.n = n }
+  public func __str__(this) -> string { return "A(" + str(this.n) + ")" }
+}
+var b = Box(7)
+print(f"box={b}")
+"#;
+        assert_eq!(run(source), "box=A(7)\n");
     }
 
     fn write_module(dir: &std::path::Path, name: &str, source: &str) -> std::path::PathBuf {
@@ -6032,6 +7273,93 @@ base64.decode("!!!")
     }
 
     #[test]
+    fn color_stdlib_module() {
+        let source = r##"
+import color from "color"
+var green = color.rgb(34, 197, 94)
+print(green)
+print(color.hex("#22c55e"))
+print(color.hex("22C55E"))
+print(color.to_hex(green))
+print(color.channels(green))
+print(color.lerp(0x000000, 0xffffff, 0.5))
+print(color.letter("b"))
+print(color.cycle(0))
+print(color.cycle(10))
+"##;
+        assert_eq!(
+            run(source),
+            "2278750\n2278750\n2278750\n#22c55e\n{b: 94, g: 197, r: 34}\n8421504\n2062260\n2062260\n2062260\n"
+        );
+
+        let err = run_err(
+            r#"
+import color from "color"
+color.rgb(1, 2)
+"#,
+        );
+        assert!(err.contains("color.rgb"));
+
+        let err_type = run_err(
+            r#"
+import color from "color"
+color.hex(1)
+"#,
+        );
+        assert!(err_type.contains("color.hex"));
+
+        let err_channel = run_err(
+            r#"
+import color from "color"
+color.rgb(0, 0, 256)
+"#,
+        );
+        assert!(err_channel.contains("color.rgb"));
+    }
+
+    #[test]
+    fn uuid_stdlib_module() {
+        let source = r#"
+import uuid from "uuid"
+import random from "random"
+random.seed(1)
+var id = uuid.v4()
+print(len(id))
+print(id[8])
+print(id[13])
+print(id[18])
+print(id[23])
+print(id[14])
+print(id[19] == "8" or id[19] == "9" or id[19] == "a" or id[19] == "b")
+print(uuid.nil())
+print(uuid.valid(uuid.nil()))
+print(uuid.valid("ABCDEF01-2345-6789-ABCD-EF0123456789"))
+print(uuid.valid("not-a-uuid"))
+print(uuid.valid("00000000-0000-0000-0000-00000000000"))
+"#;
+        assert_eq!(
+            run(source),
+            "36\n-\n-\n-\n-\n4\nTrue\n00000000-0000-0000-0000-000000000000\nTrue\nTrue\nFalse\nFalse\n"
+        );
+
+        let err = run_err(
+            r#"
+import uuid from "uuid"
+uuid.v4(1)
+"#,
+        );
+        assert!(err.contains("uuid.v4"));
+
+        let err_type = run_err(
+            r#"
+import uuid from "uuid"
+uuid.valid(1)
+"#,
+        );
+        assert!(err_type.contains("uuid.valid"));
+    }
+
+    #[test]
     fn hash_stdlib_module() {
         let source = r#"
 import hash from "hash"
@@ -6087,6 +7415,118 @@ hash.file_hash("missing.txt")
         assert!(run_file_err(&err_missing).contains("hash.file_hash"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn crypto_stdlib_module() {
+        let source = r#"
+import crypto from "crypto"
+var key = crypto.key()
+print(len(key))
+var sealed = crypto.encrypt(key, "hello")
+print(crypto.decrypt(key, sealed))
+print(crypto.hmac_sha256("key", "The quick brown fox jumps over the lazy dog"))
+print(len(crypto.random(16)))
+print(len(crypto.random(0)))
+"#;
+        let out = run(source);
+        let lines: Vec<&str> = out.trim_end().split('\n').collect();
+        assert_eq!(lines.len(), 5);
+        assert_eq!(lines[0], "64");
+        assert_eq!(lines[1], "hello");
+        assert_eq!(
+            lines[2],
+            "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+        );
+        assert_eq!(lines[3], "32");
+        assert_eq!(lines[4], "0");
+
+        assert!(run_err(
+            r#"
+import crypto from "crypto"
+crypto.key(1)
+"#
+        )
+        .contains("crypto.key"));
+
+        assert!(run_err(
+            r#"
+import crypto from "crypto"
+crypto.random("x")
+"#
+        )
+        .contains("crypto.random"));
+
+        assert!(run_err(
+            r#"
+import crypto from "crypto"
+crypto.encrypt("abcd", "hello")
+"#
+        )
+        .contains("64 hex characters"));
+
+        assert!(run_err(
+            r#"
+import crypto from "crypto"
+var key = crypto.key()
+var sealed = crypto.encrypt(key, "hello")
+crypto.decrypt(key, "!!!")
+"#
+        )
+        .contains("Base64"));
+
+        assert!(run_err(
+            r#"
+import crypto from "crypto"
+var key = crypto.key()
+var sealed = crypto.encrypt(key, "hello")
+var other = crypto.key()
+crypto.decrypt(other, sealed)
+"#
+        )
+        .contains("authentication failed"));
+    }
+
+    #[test]
+    fn compress_stdlib_module() {
+        let source = r#"
+import compress from "compress"
+var text = "hello hello hello hello hello hello hello hello hello hello hello hello"
+print(compress.gunzip(compress.gzip(text)))
+print(compress.unzlib(compress.zlib(text)))
+print(compress.ratio(text) < 1.0)
+print(compress.ratio(""))
+print(compress.gunzip(compress.gzip("")))
+"#;
+        assert_eq!(
+            run(source),
+            "hello hello hello hello hello hello hello hello hello hello hello hello\nhello hello hello hello hello hello hello hello hello hello hello hello\nTrue\n0.0\n\n"
+        );
+
+        assert!(run_err(
+            r#"
+import compress from "compress"
+compress.gunzip("!!!")
+"#
+        )
+        .contains("Base64"));
+
+        assert!(run_err(
+            r#"
+import compress from "compress"
+import base64 from "base64"
+compress.gunzip(base64.encode("not-gzip"))
+"#
+        )
+        .contains("compress.gunzip"));
+
+        assert!(run_err(
+            r#"
+import compress from "compress"
+compress.gzip(1)
+"#
+        )
+        .contains("compress.gzip"));
     }
 
     #[test]
@@ -6224,6 +7664,126 @@ print(xs)
     }
 
     #[test]
+    fn array_fp_methods() {
+        let source = r#"
+var xs = [1, 2, 3, 4]
+print(xs.map((x) => x * 2))
+print(xs.filter((x) => x % 2 == 0))
+print(xs.reduce((acc, x) => acc + x, 0))
+print(xs.find((x) => x > 2))
+print(xs.find((x) => x > 9))
+print(xs.any((x) => x == 3))
+print(xs.all((x) => x > 0))
+print([].any((x) => True))
+print([].all((x) => False))
+func double(x) { return x * 2 }
+print(xs.map(double))
+"#;
+        assert_eq!(
+            run(source),
+            "[2, 4, 6, 8]\n[2, 4]\n10\n3\nnull\nTrue\nTrue\nFalse\nTrue\n[2, 4, 6, 8]\n"
+        );
+    }
+
+    #[test]
+    fn array_fp_error_cases() {
+        assert!(run_err(r#"print([1].map(1))"#).contains("expected function"));
+        assert!(run_err(r#"print([1].map())"#).contains("expected 1 argument"));
+        assert!(run_err(r#"print([1].filter((x) => x))"#).contains("must return `bool`"));
+        assert!(run_err(r#"print([1].reduce((a, x) => a + x))"#).contains("expected 2 argument"));
+        assert!(run_err(r#"print([1].find(True))"#).contains("expected function"));
+        assert!(run_err(r#"print([1].any((x) => 1))"#).contains("must return `bool`"));
+        assert!(run_err(r#"print([1].all((x) => 1))"#).contains("must return `bool`"));
+    }
+
+    #[test]
+    fn map_literal_index_in_and_methods() {
+        let source = r#"
+var scores: map[string, int] = map {
+  "alice": 10,
+  "bob": 20
+}
+print(scores["alice"])
+scores["carol"] = 15
+print("bob" in scores)
+print(len(scores))
+print(type(scores))
+print(scores.get("missing"))
+print(scores.get("missing", 0))
+print(scores.has("alice"))
+scores = scores.set("dave", 1)
+print(scores["dave"])
+print(scores.keys().join(","))
+print(scores.is_empty())
+var by_id: map[int, string] = map { 1: "a", 2: "b" }
+print(by_id[1])
+by_id[3] = "c"
+print(3 in by_id)
+var empty = map {}
+print(type(empty))
+print(empty.is_empty())
+"#;
+        assert_eq!(
+            run(source),
+            "10\nTrue\n3\nmap[string, int]\nnull\n0\nTrue\n1\nalice,bob,carol,dave\nFalse\na\nTrue\nmap[any, any]\nTrue\n"
+        );
+
+        let loop_source = r#"
+var m: map[string, int] = map { "b": 2, "a": 1 }
+for k, v in m {
+  print(k, v)
+}
+for k in m {
+  print(k)
+}
+"#;
+        assert_eq!(run(loop_source), "a 1\nb 2\na\nb\n");
+    }
+
+    #[test]
+    fn map_error_cases() {
+        assert!(run_err(
+            r#"
+var m = map { "a": 1 }
+print(m["missing"])
+"#
+        )
+        .contains("map has no key"));
+        assert!(run_err(
+            r#"
+var m = map { "a": 1, 2: 3 }
+"#
+        )
+        .contains("map key type mismatch"));
+        assert!(run_err(
+            r#"
+var m: map[string, int] = map { "a": "x" }
+"#
+        )
+        .contains("type mismatch"));
+        assert!(run_err(
+            r#"
+var m = map { "a": 1 }
+print(m.foo())
+"#
+        )
+        .contains("not a method on `map`"));
+        assert!(run_err(
+            r#"
+var m = map { "a": 1 }
+m = m.remove("missing")
+"#
+        )
+        .contains("map has no key"));
+        assert!(run_err(
+            r#"
+var m: map[float, int] = map {}
+"#
+        )
+        .contains("map key type must be"));
+    }
+
+    #[test]
     fn union_type_accepts_matching_arms() {
         let source = r#"
 type Id = string | number | null
@@ -6321,6 +7881,140 @@ print(type(x))
 "#
             ),
             "string\n"
+        );
+    }
+
+    #[test]
+    fn blueprint_magic_str_and_repr() {
+        assert_eq!(
+            run(
+                r#"
+blueprint A {
+  public var n: int = 0
+  public func constructor(this, n: int) { this.n = n }
+  public func __str__(this) -> string { return "A(" + str(this.n) + ")" }
+}
+print(A(3))
+print(str(A(7)))
+"#
+            ),
+            "A(3)\nA(7)\n"
+        );
+        assert_eq!(
+            run(
+                r#"
+blueprint B {
+  public var n: int = 0
+  public func constructor(this, n: int) { this.n = n }
+  public func __repr__(this) -> string { return "B{" + str(this.n) + "}" }
+}
+print(B(1))
+"#
+            ),
+            "B{1}\n"
+        );
+    }
+
+    #[test]
+    fn blueprint_magic_eq_and_ne() {
+        assert_eq!(
+            run(
+                r#"
+blueprint Point {
+  public var x: int = 0
+  public func constructor(this, x: int) { this.x = x }
+  public func __eq__(this, other) -> bool { return this.x == other.x }
+}
+var a = Point(5)
+var b = Point(5)
+var c = Point(9)
+print(a == b)
+print(a != c)
+print(a == c)
+"#
+            ),
+            "True\nTrue\nFalse\n"
+        );
+    }
+
+    #[test]
+    fn blueprint_magic_add_and_lt() {
+        assert_eq!(
+            run(
+                r#"
+blueprint N {
+  public var v: int = 0
+  public func constructor(this, v: int) { this.v = v }
+  public func __str__(this) -> string { return str(this.v) }
+  public func __add__(this, other) { return N(this.v + other.v) }
+  public func __lt__(this, other) -> bool { return this.v < other.v }
+}
+var a = N(2)
+var b = N(5)
+print(a + b)
+print(a < b)
+print(b < a)
+"#
+            ),
+            "7\nTrue\nFalse\n"
+        );
+    }
+
+    #[test]
+    fn blueprint_magic_len_contains_call() {
+        assert_eq!(
+            run(
+                r#"
+blueprint Bag {
+  public var items: any[] = []
+  public func constructor(this, items: any[]) { this.items = items }
+  public func __len__(this) -> int { return len(this.items) }
+  public func __contains__(this, item) -> bool { return this.items.contains(item) }
+  public func __call__(this, item) {
+    this.items = this.items.append(item)
+    return len(this.items)
+  }
+}
+var b = Bag([1, 2])
+print(len(b))
+print(2 in b)
+print(9 in b)
+print(b(3))
+print(len(b))
+print(3 in b)
+"#
+            ),
+            "2\nTrue\nFalse\n3\n3\nTrue\n"
+        );
+    }
+
+    #[test]
+    fn blueprint_magic_in_requires_contains() {
+        assert!(run_err(
+            r#"
+blueprint Empty {
+  public func constructor(this) {}
+}
+print(1 in Empty())
+"#
+        )
+        .contains("__contains__"));
+    }
+
+    #[test]
+    fn blueprint_magic_private_ignored() {
+        assert_eq!(
+            run(
+                r#"
+blueprint Hidden {
+  public var n: int = 0
+  public func constructor(this, n: int) { this.n = n }
+  private func __str__(this) -> string { return "hidden" }
+}
+print(Hidden(1))
+"#
+            ),
+            "{n: 1}\n"
         );
     }
 }

@@ -1,0 +1,10 @@
+import color from "color"
+
+var green = color.rgb(34, 197, 94)
+print(green)
+print(color.hex("{green}"))
+print(color.to_hex(green))
+print(color.channels(green))
+print(color.lerp(0x000000, 0xffffff, 0.5))
+print(color.letter("b"))
+print(color.cycle(0))

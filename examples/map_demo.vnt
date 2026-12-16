@@ -1,0 +1,41 @@
+var scores: map[string, int] = map {
+  "alice": 10,
+  "bob": 20,
+}
+var empty: map[string, int] = map {}
+var by_id: map[int, string] = map { 1: "a", 2: "b" }
+
+print(scores["alice"])
+scores["carol"] = 15
+print("bob" in scores)
+print(len(scores))
+print(type(scores))
+
+print(scores.get("missing"))
+print(scores.get("missing", 0))
+print(scores.has("alice"))
+
+scores = scores.set("dave", 1)
+print(scores["dave"])
+
+print(scores.keys().join(","))
+print(len(scores.values()))
+print(len(scores.entries()))
+
+for name, score in scores {
+  print(name, score)
+}
+
+for name in scores {
+  print(name)
+}
+
+print(by_id[1])
+by_id[3] = "c"
+print(3 in by_id)
+
+print(empty.is_empty())
+empty = empty.set("x", 1)
+print(empty.is_empty())
+empty = empty.clear()
+print(empty.is_empty())

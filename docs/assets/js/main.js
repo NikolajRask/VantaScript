@@ -5,7 +5,7 @@
     "func", "var", "const", "for", "in", "while", "iterate",
     "if", "elif", "else", "break", "continue", "return",
     "import", "export", "from", "as", "builtin", "interface", "free",
-    "and", "or", "not"
+    "magic", "and", "or", "not"
   ]);
   var BOOLS = new Set(["True", "False", "null"]);
   var BUILTINS = new Set(["print", "range", "len", "str", "int", "float", "type", "read", "input"]);

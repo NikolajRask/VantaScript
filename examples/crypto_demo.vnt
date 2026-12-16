@@ -1,0 +1,9 @@
+import crypto from "crypto"
+
+var key = crypto.key()
+var sealed = crypto.encrypt(key, "hello")
+print(crypto.decrypt(key, sealed))
+print(crypto.hmac_sha256("key", "The quick brown fox jumps over the lazy dog"))
+print(sealed)
+print(len(crypto.random(16)))
+print(len(key))

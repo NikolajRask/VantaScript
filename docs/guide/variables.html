@@ -69,6 +69,26 @@ x /= 2</code></pre>
         <p>VantaScript has <strong>globals</strong> and <strong>function locals</strong> only — not block scope. Bindings inside <code>if</code> / <code>for</code> / <code>while</code> live in the current function (or global) scope.</p>
         <div class="note">Loop binders use the same declare rules: they can overwrite a <code>var</code>, but redeclaring a <code>const</code> is an error.</div>
 
+        <h2>Global keyword</h2>
+        <p>Inside a function or blueprint method, <code>global</code> targets the module globals map instead of the current local scope:</p>
+        <pre class="vnt"><code>var counter = 0
+
+func bump() {
+  global modify counter = counter + 1
+  global var last = counter
+}
+
+bump()
+print(counter)  # 1
+print(last)     # 1</code></pre>
+        <p>Forms:</p>
+        <ul>
+          <li><code>global var name = expr</code> — declare or overwrite a mutable global</li>
+          <li><code>global const name = expr</code> — declare an immutable global</li>
+          <li><code>global modify name = expr</code> — assign to an existing mutable global (errors if missing or <code>const</code>)</li>
+        </ul>
+        <p>Local shadows are left alone: a local <code>var x</code> still shadows the global for bare reads; <code>global modify x</code> writes the global only.</p>
+
       </article>
   <nav class="doc-pager" aria-label="Page">
     <a class="prev" href="../guide/index.html">

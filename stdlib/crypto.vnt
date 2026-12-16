@@ -1,0 +1,29 @@
+# Native stdlib module `crypto` (implemented by the runtime).
+# Import:
+#   import crypto from "crypto"
+#   import * from "crypto" as crypto
+#
+# AES-256-GCM, HMAC-SHA256, and CSPRNG helpers (keys as hex, ciphertext as Base64).
+#
+# crypto.random(n: int) -> string
+#   n cryptographically secure random bytes as lowercase hex (length 2n)
+#
+# crypto.key() -> string
+#   32-byte AES-256 key as 64 hex characters
+#
+# crypto.hmac_sha256(key: string, message: string) -> string
+#   HMAC-SHA256 over UTF-8 key/message as lowercase hex
+#
+# crypto.encrypt(key_hex: string, plaintext: string) -> string
+#   AES-256-GCM; key_hex must be 64 hex chars; returns Base64(nonce || ciphertext+tag)
+#
+# crypto.decrypt(key_hex: string, blob: string) -> string
+#   Inverse of encrypt; fails on bad key, Base64, or auth tag
+#
+# Example:
+#   import crypto from "crypto"
+#   var key = crypto.key()
+#   var sealed = crypto.encrypt(key, "hello")
+#   print(crypto.decrypt(key, sealed))
+#   print(crypto.hmac_sha256("secret", "payload"))
+#   print(crypto.random(16))

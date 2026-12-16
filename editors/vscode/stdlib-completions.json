@@ -401,5 +401,41 @@
       { "label": "md5", "insert": "md5($0)", "detail": "(text) -> string", "doc": "MD5 of UTF-8 text as lowercase hex" },
       { "label": "file_hash", "insert": "file_hash($0)", "detail": "(path[, algo]) -> string", "doc": "Hash raw file bytes; algo is sha256 (default) or md5" }
     ]
+  },
+  "uuid": {
+    "functions": [
+      { "label": "v4", "insert": "v4()", "detail": "() -> string", "doc": "Random UUID version 4 (same RNG as random; seedable)" },
+      { "label": "nil", "insert": "nil()", "detail": "() -> string", "doc": "Nil UUID 00000000-0000-0000-0000-000000000000" },
+      { "label": "valid", "insert": "valid($0)", "detail": "(text) -> bool", "doc": "True if text is a hyphenated hex UUID" }
+    ]
+  },
+  "color": {
+    "functions": [
+      { "label": "rgb", "insert": "rgb($0)", "detail": "(r, g, b) -> int", "doc": "Pack 0..=255 channels into 0xRRGGBB" },
+      { "label": "hex", "insert": "hex($0)", "detail": "(text) -> int", "doc": "Parse #RRGGBB or RRGGBB into packed int" },
+      { "label": "to_hex", "insert": "to_hex($0)", "detail": "(c) -> string", "doc": "Format packed color as #rrggbb" },
+      { "label": "channels", "insert": "channels($0)", "detail": "(c) -> object", "doc": "Unpack color into { r, g, b }" },
+      { "label": "lerp", "insert": "lerp($0)", "detail": "(a, b, t) -> int", "doc": "Per-channel blend; t typically 0..1" },
+      { "label": "letter", "insert": "letter($0)", "detail": "(ch) -> int", "doc": "Matplotlib letter color: b g r c m y k w" },
+      { "label": "cycle", "insert": "cycle($0)", "detail": "(i) -> int", "doc": "Tab10 palette color at i % 10" }
+    ]
+  },
+  "crypto": {
+    "functions": [
+      { "label": "random", "insert": "random($0)", "detail": "(n) -> string", "doc": "n CSPRNG bytes as lowercase hex" },
+      { "label": "key", "insert": "key()", "detail": "() -> string", "doc": "32-byte AES-256 key as 64 hex characters" },
+      { "label": "hmac_sha256", "insert": "hmac_sha256($0)", "detail": "(key, message) -> string", "doc": "HMAC-SHA256 of UTF-8 key/message as lowercase hex" },
+      { "label": "encrypt", "insert": "encrypt($0)", "detail": "(key_hex, plaintext) -> string", "doc": "AES-256-GCM encrypt; returns Base64(nonce || ciphertext)" },
+      { "label": "decrypt", "insert": "decrypt($0)", "detail": "(key_hex, blob) -> string", "doc": "AES-256-GCM decrypt Base64 blob to UTF-8 plaintext" }
+    ]
+  },
+  "compress": {
+    "functions": [
+      { "label": "gzip", "insert": "gzip($0)", "detail": "(text) -> string", "doc": "Gzip UTF-8 text as Base64" },
+      { "label": "gunzip", "insert": "gunzip($0)", "detail": "(blob) -> string", "doc": "Gunzip Base64 blob to UTF-8 text" },
+      { "label": "zlib", "insert": "zlib($0)", "detail": "(text) -> string", "doc": "zlib-compress UTF-8 text as Base64" },
+      { "label": "unzlib", "insert": "unzlib($0)", "detail": "(blob) -> string", "doc": "zlib-decompress Base64 blob to UTF-8 text" },
+      { "label": "ratio", "insert": "ratio($0)", "detail": "(text) -> float", "doc": "gzip compressed_byte_len / utf8_byte_len" }
+    ]
   }
 }

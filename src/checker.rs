@@ -106,6 +106,9 @@ fn format_type(ty: &TypeExpr) -> String {
     match ty {
         TypeExpr::Named(name) => name.clone(),
         TypeExpr::Array(inner) => format!("{}[]", format_type(inner)),
+        TypeExpr::Map { key, value } => {
+            format!("map[{}, {}]", format_type(key), format_type(value))
+        }
         TypeExpr::Tuple(parts) => {
             let inner = parts.iter().map(format_type).collect::<Vec<_>>().join(", ");
             format!("({inner})")
@@ -154,6 +157,12 @@ impl Checker {
         }
     }
 
+    fn declare_global(&mut self, name: String, declared: Option<TypeExpr>) {
+        if let Some(scope) = self.scopes.first_mut() {
+            scope.insert(name, Binding { declared });
+        }
+    }
+
     fn lookup(&self, name: &str) -> Option<&Binding> {
         for scope in self.scopes.iter().rev() {
             if let Some(b) = scope.get(name) {
@@ -161,6 +170,10 @@ impl Checker {
             }
         }
         None
+    }
+
+    fn lookup_global(&self, name: &str) -> Option<&Binding> {
+        self.scopes.first().and_then(|scope| scope.get(name))
     }
 
     fn resolve_type(&self, ty: &TypeExpr) -> Option<TypeExpr> {
@@ -188,6 +201,10 @@ impl Checker {
             TypeExpr::Array(inner) => Some(TypeExpr::Array(Box::new(
                 self.resolve_type_inner(inner, stack)?,
             ))),
+            TypeExpr::Map { key, value } => Some(TypeExpr::Map {
+                key: Box::new(self.resolve_type_inner(key, stack)?),
+                value: Box::new(self.resolve_type_inner(value, stack)?),
+            }),
             TypeExpr::Tuple(parts) => {
                 let mut out = Vec::with_capacity(parts.len());
                 for part in parts {
@@ -229,6 +246,7 @@ impl Checker {
                 name,
                 type_annotation,
                 initializer,
+                global,
                 span,
                 ..
             } => {
@@ -237,7 +255,11 @@ impl Checker {
                         self.check_assignability(name, expected, &got, *span);
                     }
                 }
-                self.declare(name.clone(), type_annotation.clone());
+                if *global {
+                    self.declare_global(name.clone(), type_annotation.clone());
+                } else {
+                    self.declare(name.clone(), type_annotation.clone());
+                }
             }
             Stmt::Assign {
                 target,
@@ -260,6 +282,15 @@ impl Checker {
                             if let Some(got) = rhs_ty {
                                 self.check_assignability(name, &expected, &got, *span);
                             }
+                        }
+                    }
+                }
+            }
+            Stmt::GlobalModify { name, value, span } => {
+                if let Some(binding) = self.lookup_global(name) {
+                    if let Some(expected) = binding.declared.clone() {
+                        if let Some(got) = self.infer_expr(value) {
+                            self.check_assignability(name, &expected, &got, *span);
                         }
                     }
                 }
@@ -355,7 +386,11 @@ impl Checker {
                     self.pop_scope();
                 }
             }
-            Stmt::Expr(Expr::Lambda { params, body }) => {
+            Stmt::Expr(Expr::Lambda {
+                params,
+                return_type: _,
+                body,
+            }) => {
                 self.push_scope();
                 for param in params {
                     self.declare(param.name.clone(), param.type_annotation.clone());
@@ -430,6 +465,16 @@ impl Checker {
             (TypeExpr::Array(inner_e), TypeExpr::Array(inner_g)) => {
                 self.type_compatible(inner_e, inner_g)
             }
+            (
+                TypeExpr::Map {
+                    key: key_e,
+                    value: value_e,
+                },
+                TypeExpr::Map {
+                    key: key_g,
+                    value: value_g,
+                },
+            ) => self.type_compatible(key_e, key_g) && self.type_compatible(value_e, value_g),
             (TypeExpr::Tuple(parts_e), TypeExpr::Tuple(parts_g)) => {
                 parts_e.len() == parts_g.len()
                     && parts_e
@@ -452,7 +497,7 @@ impl Checker {
 
     fn infer_expr(&self, expr: &Expr) -> Option<TypeExpr> {
         match expr {
-            Expr::String(_) => Some(TypeExpr::Named("string".into())),
+            Expr::String(_) | Expr::Interpolated(_) => Some(TypeExpr::Named("string".into())),
             Expr::Number(_) => Some(TypeExpr::Named("int".into())),
             Expr::Float(_) => Some(TypeExpr::Named("float".into())),
             Expr::Bool(_) => Some(TypeExpr::Named("bool".into())),
@@ -505,6 +550,34 @@ impl Checker {
                 }
             }
             Expr::Lambda { .. } => Some(TypeExpr::Named("function".into())),
+            Expr::Map { entries } => {
+                if entries.is_empty() {
+                    return Some(TypeExpr::Map {
+                        key: Box::new(TypeExpr::Named("any".into())),
+                        value: Box::new(TypeExpr::Named("any".into())),
+                    });
+                }
+                let mut key_tys = Vec::with_capacity(entries.len());
+                let mut value_tys = Vec::with_capacity(entries.len());
+                for (key, value) in entries {
+                    key_tys.push(self.infer_expr(key)?);
+                    value_tys.push(self.infer_expr(value)?);
+                }
+                let key_ty = if key_tys.iter().all(|t| types_equal(t, &key_tys[0])) {
+                    key_tys[0].clone()
+                } else {
+                    TypeExpr::Union(key_tys)
+                };
+                let value_ty = if value_tys.iter().all(|t| types_equal(t, &value_tys[0])) {
+                    value_tys[0].clone()
+                } else {
+                    TypeExpr::Named("any".into())
+                };
+                Some(TypeExpr::Map {
+                    key: Box::new(key_ty),
+                    value: Box::new(value_ty),
+                })
+            }
             Expr::Object { .. }
             | Expr::Index { .. }
             | Expr::Member { .. }
@@ -521,8 +594,18 @@ impl Checker {
             | BinaryOp::GreaterEqual
             | BinaryOp::Less
             | BinaryOp::LessEqual
+            | BinaryOp::In
             | BinaryOp::And
             | BinaryOp::Or => Some(TypeExpr::Named("bool".into())),
+            BinaryOp::NullCoalesce => {
+                let l = self.infer_expr(left)?;
+                let r = self.infer_expr(right)?;
+                if types_equal(&l, &r) {
+                    Some(l)
+                } else {
+                    Some(TypeExpr::Union(vec![l, r]))
+                }
+            }
             BinaryOp::Add => {
                 let l = self.infer_expr(left)?;
                 let r = self.infer_expr(right)?;
@@ -583,6 +666,16 @@ fn types_equal(a: &TypeExpr, b: &TypeExpr) -> bool {
     match (a, b) {
         (TypeExpr::Named(x), TypeExpr::Named(y)) => x == y,
         (TypeExpr::Array(x), TypeExpr::Array(y)) => types_equal(x, y),
+        (
+            TypeExpr::Map {
+                key: key_a,
+                value: value_a,
+            },
+            TypeExpr::Map {
+                key: key_b,
+                value: value_b,
+            },
+        ) => types_equal(key_a, key_b) && types_equal(value_a, value_b),
         (TypeExpr::Tuple(x), TypeExpr::Tuple(y)) => {
             x.len() == y.len() && x.iter().zip(y.iter()).all(|(l, r)| types_equal(l, r))
         }
@@ -621,6 +714,18 @@ x = 1
         assert!(w[0].message.contains("expected `string`"));
         assert!(w[0].message.contains("got `int`"));
         assert_eq!(w[0].span.line, 3);
+    }
+
+    #[test]
+    fn interpolated_string_types_as_string() {
+        let w = warnings(
+            r#"
+var name = "Ada"
+var x: string = f"Hello, {name}!"
+x = "ok"
+"#,
+        );
+        assert!(w.is_empty(), "{w:?}");
     }
 
     #[test]

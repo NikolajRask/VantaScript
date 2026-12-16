@@ -16,7 +16,7 @@ Then visit `http://localhost:8080`.
 
 ## Status
 
-Minimal scaffold: lexer → parser → tree-walking interpreter. Supports `print`/`range`/`len`/`str`/`int`/`float`/`type`/`read`/`input`/`eval`, strings (including methods like `split` / `replace`), ints, floats, bools, arrays (including methods like `contains` / `append` / `sort`), tuples, objects, `interface` / `interface free`, `blueprint` classes, `func`, `var`/`const`, `for`, `while`, `import`/`export` modules, and the native `random` / `math` / `time` / `json` / `test` / `graph` / `os` / `path` / `regex` / `csv` / `base64` / `hash` stdlibs.
+Minimal scaffold: lexer → parser → tree-walking interpreter. Supports `print`/`range`/`len`/`str`/`int`/`float`/`type`/`read`/`input`/`eval`, strings (including methods like `split` / `replace`), ints, floats, bools, arrays (including methods like `contains` / `append` / `sort`), maps (`map[K, V]` with dynamic keys), tuples, objects, `interface` / `interface free`, `blueprint` classes, `func`, `var`/`const`, `for`, `while`, `import`/`export` modules, and the native `random` / `math` / `time` / `json` / `test` / `graph` / `os` / `path` / `regex` / `csv` / `base64` / `hash` / `uuid` / `color` / `crypto` / `compress` stdlibs.
 
 ## Build & run
 
@@ -68,7 +68,7 @@ Then run **Developer: Reload Window**. In the status bar, language mode should s
 
 With `vantac` on your `PATH` (or a workspace `target/debug/vantac` build), the extension shows **type warnings** and parse errors as squiggles — for example `var x: string = "a"` followed by `x = 1`. Toggle via `vantascript.diagnostics.enable`; set `vantascript.vantacPath` if the binary is not on `PATH`. Click the play button (or use **VantaScript: Run File** / Cmd/Ctrl+F5) to run the current `.vnt` file in a “VantaScript” terminal via `vantac`.
 
-After `import math from "math"` (or `random` / `time` / `json` / `test` / `graph` / `os` / `path` / `regex` / `csv` / `base64` / `hash`), typing `math.` / `random.` / `time.` / `json.` / `test.` / `graph.` / `os.` / `path.` / `regex.` / `csv.` / `base64.` / `hash.` suggests members. Import paths also suggest those module names.
+After `import math from "math"` (or `random` / `time` / `json` / `test` / `graph` / `os` / `path` / `regex` / `csv` / `base64` / `hash` / `uuid` / `color` / `crypto` / `compress`), typing `math.` / `random.` / `time.` / `json.` / `test.` / `graph.` / `os.` / `path.` / `regex.` / `csv.` / `base64.` / `hash.` / `uuid.` / `color.` / `crypto.` / `compress.` suggests members. Import paths also suggest those module names.
 
 `.vnt` files use a teal Material Icon Theme clone (TypeScript-style badge). A custom **VS** badge SVG also lives in `editors/vscode/icons/` for a future dedicated icon theme.
 
@@ -96,6 +96,12 @@ var name = "Vanta"
 
 # const cannot be reassigned
 const title: string = "Test"
+
+# inside functions: declare or update module globals
+func setup() {
+    global var ready = True
+    global modify msg = "hi"
+}
 ```
 
 ## Types
@@ -115,6 +121,7 @@ Annotations are checked at runtime on declare, assign, args, and returns.
 | `unknown` | everything on write; value may only flow into `unknown` / `any` |
 | `function` | functions |
 | `T[]` | arrays of `T` |
+| `map[K, V]` | maps with key type `K` (`string` or `int`) and value type `V` |
 | `(T, U)` | tuples |
 | `A \| B` | union (first matching arm wins) |
 
@@ -171,15 +178,64 @@ Intrinsic methods on array values (return a new value; the receiver is not mutat
 | `remove` / `remove_at` | `[1, 2, 3].remove(2)` → `[1, 3]` |
 | `reverse` / `sort` | `[3, 1, 2].sort()` → `[1, 2, 3]` |
 | `join` | `["a", "b"].join("-")` → `"a-b"` |
+| `map` | `[1, 2].map((x) => x * 2)` → `[2, 4]` |
+| `filter` | `[1, 2, 3].filter((x) => x > 1)` → `[2, 3]` |
+| `reduce` | `[1, 2, 3].reduce((a, x) => a + x, 0)` → `6` |
+| `find` | `[1, 2, 3].find((x) => x > 1)` → `2`; miss → `null` |
+| `any` / `all` | `[1, 2].any((x) => x == 2)` → `True` |
 
 ```vnt
 var xs = [1, 2, 3]
 print(xs.contains(2))   # True
 xs = xs.append(4)
 print(xs.join(","))     # 1,2,3,4
+
+print(xs.map((x) => x * 2))
+print(xs.filter((x) => x % 2 == 0))
+print(xs.reduce((acc, x) => acc + x, 0))
 ```
 
 `index` / `remove` error if the value is missing. `first` / `last` error on an empty array. `sort` accepts homogeneous int, float, or string arrays (or mixed int/float); other mixes are errors. Indexes are non-negative ints.
+
+`map` / `filter` / `reduce` / `find` / `any` / `all` take a function or lambda. Predicate callbacks (`filter` / `find` / `any` / `all`) must return `bool`. `reduce` requires an initial accumulator. Empty `any` → `False`; empty `all` → `True`. See [`examples/array_fp_demo.vnt`](examples/array_fp_demo.vnt).
+
+## Maps
+
+Maps hold dynamic `string` or `int` keys (not mixed in one map). Literals use contextual `map { … }` (objects stay identifier-keyed `{ x: 1 }`).
+
+```vnt
+var scores: map[string, int] = map {
+  "alice": 10,
+  "bob": 20
+}
+var empty: map[string, int] = map {}
+var by_id: map[int, string] = map { 1: "a", 2: "b" }
+
+print(scores["alice"])     # 10
+scores["carol"] = 15       # in-place update
+print("bob" in scores)     # True
+print(len(scores))
+
+for name, score in scores {
+  print(name, score)
+}
+for name in scores {
+  print(name)              # keys only
+}
+```
+
+Index read `m[k]` errors if the key is missing — use `get` for a soft miss. Methods return a new map (like arrays); reassign to keep the result:
+
+| Method | Example |
+|--------|---------|
+| `get` | `m.get("x")` → value or `null`; `m.get("x", 0)` with default |
+| `set` | `m = m.set("x", 1)` |
+| `has` / `contains` | `m.has("x")` → `True` |
+| `remove` | `m = m.remove("x")` |
+| `keys` / `values` / `entries` | `m.keys()` → `string[]` / `int[]`; `entries` → `(K, V)[]` |
+| `is_empty` / `clear` | `m.is_empty()`; `m = m.clear()` |
+
+See [`examples/map_demo.vnt`](examples/map_demo.vnt).
 
 ## Arrays, tuples, and loops
 
@@ -258,6 +314,17 @@ if not x { }       # also: !x
 
 Operands must be booleans (same rule as `if` / `while`). `and` / `or` short-circuit. Precedence (low → high): `or` / `||`, then `and` / `&&`, then comparisons; `not` / `!` bind with unary `-`.
 
+## Nullish coalescing
+
+```vnt
+print(null ?? 10)     # 10
+print(0 ?? 10)        # 0
+print(False ?? True)  # False
+print("hi" ?? "bye")  # hi
+```
+
+`a ?? b` evaluates to `a` unless `a` is `null`, in which case it evaluates `b` (right side is skipped when left is non-null). Only `null` triggers the fallback — `False`, `0`, and `""` are kept. Precedence is between ternary `?:` and `or` / `||`.
+
 ## Ternary
 
 ```vnt
@@ -297,7 +364,7 @@ func test() {
 test()
 ```
 
-Parameters can be typed, optional (`?`), or variadic (`*`):
+Parameters can be typed, optional (`?`), defaulted (`=`), or variadic (`*`):
 
 ```vnt
 func greet(name: string, title?: string) -> string {
@@ -307,12 +374,16 @@ func greet(name: string, title?: string) -> string {
   return title
 }
 
+func hello(title = "Hi", name: string = "world") {
+  return title + ", " + name
+}
+
 func show(args*) {
   print(args[0])
 }
 ```
 
-Missing optional args become `null`. Variadic args are collected into an array. Return types use `-> type` and are checked at runtime.
+Missing `name?` args become `null`. Missing `name = expr` args use the default (evaluated at call time, so later defaults may reference earlier params). Do not combine `?` with `=`. Required params cannot follow optional/defaulted ones. Variadic args are collected into an array. Return types use `-> type` and are checked at runtime.
 
 Use `return` (with or without a value) to leave a function early:
 
@@ -579,6 +650,70 @@ print(hash.file_hash("note.txt", "md5"))
 
 `sha256` / `md5` hash UTF-8 text. `file_hash` hashes raw file bytes (path relative to the script, same as `fs`); the optional second argument is `"sha256"` (default) or `"md5"`. Digests are lowercase hex. Signatures live in [`stdlib/hash.vnt`](stdlib/hash.vnt). See [`examples/hash_demo.vnt`](examples/hash_demo.vnt).
 
+## Crypto stdlib
+
+Built-in module for AES-256-GCM, HMAC-SHA256, and cryptographically secure random bytes:
+
+```vnt
+import crypto from "crypto"
+
+var key = crypto.key()
+var sealed = crypto.encrypt(key, "hello")
+print(crypto.decrypt(key, sealed))
+print(crypto.hmac_sha256("secret", "payload"))
+print(crypto.random(16))
+```
+
+`key` returns a 32-byte AES-256 key as 64 hex characters. `encrypt` / `decrypt` use AES-256-GCM with a random 12-byte nonce prepended; the sealed blob is standard Base64. `hmac_sha256` digests UTF-8 key/message as lowercase hex. `random(n)` returns `n` CSPRNG bytes as lowercase hex. Signatures live in [`stdlib/crypto.vnt`](stdlib/crypto.vnt). See [`examples/crypto_demo.vnt`](examples/crypto_demo.vnt).
+
+## Compress stdlib
+
+Built-in module for gzip / zlib text compression (Base64 round-trips):
+
+```vnt
+import compress from "compress"
+
+var blob = compress.gzip("hello hello hello")
+print(compress.gunzip(blob))
+print(compress.ratio("hello hello hello"))
+print(compress.unzlib(compress.zlib("payload")))
+```
+
+`gzip` / `gunzip` use the gzip format. `zlib` / `unzlib` use zlib (DEFLATE with header and Adler-32). Compressed output is standard Base64. `ratio(text)` is `gzip_byte_len / utf8_byte_len` (empty text → `0.0`). Signatures live in [`stdlib/compress.vnt`](stdlib/compress.vnt). See [`examples/compress_demo.vnt`](examples/compress_demo.vnt).
+
+## Uuid stdlib
+
+Built-in module for UUID helpers (scripting RNG, not a CSPRNG):
+
+```vnt
+import uuid from "uuid"
+import random from "random"
+
+random.seed(1)
+print(uuid.v4())
+print(uuid.nil())
+print(uuid.valid(uuid.v4()))
+```
+
+`v4` generates a lowercase version-4 UUID using the same RNG as `random` / `stats` (so `random.seed` makes it deterministic). `nil` returns the all-zero UUID. `valid` checks hyphenated hex form (case-insensitive). Signatures live in [`stdlib/uuid.vnt`](stdlib/uuid.vnt). See [`examples/uuid_demo.vnt`](examples/uuid_demo.vnt).
+
+## Color stdlib
+
+Built-in module for packing and converting 24-bit `0xRRGGBB` colors used by `gui` / `graph`:
+
+```vnt
+import color from "color"
+
+var green = color.rgb(34, 197, 94)
+print(color.to_hex(green))
+print(color.channels(green))
+print(color.lerp(0x000000, 0xffffff, 0.5))
+print(color.letter("b"))
+print(color.cycle(0))
+```
+
+`rgb` packs channels `0..=255`. `hex` / `to_hex` convert `"#RRGGBB"` strings. `channels` returns `{ r, g, b }`. `lerp` blends per channel. `letter` and `cycle` match the matplotlib letters and tab10 palette used by `graph`. Signatures live in [`stdlib/color.vnt`](stdlib/color.vnt). See [`examples/color_demo.vnt`](examples/color_demo.vnt).
+
 ## JSON stdlib
 
 Built-in module for parsing and working with JSON:
@@ -686,6 +821,40 @@ print(c.get())   # 11
 ```
 
 See `examples/blueprint_demo.vnt`.
+
+### Magic methods
+
+Public blueprint methods with these names hook into operators and builtins:
+
+| Method | Trigger |
+|--------|---------|
+| `__str__` | `str(obj)`, `print(obj)` |
+| `__repr__` | used when `__str__` is missing for `str` / `print` |
+| `__eq__` | `==` (and `!=` as the negation) |
+| `__add__` | `+` (and `+=`) |
+| `__len__` | `len(obj)` |
+| `__lt__` | `<` |
+| `__contains__` | membership `item in obj` |
+| `__call__` | `obj(...)` |
+
+```vnt
+blueprint Box {
+  public var items: any[] = []
+  public func constructor(this, items: any[]) { this.items = items }
+  public func __str__(this) -> string { return "Box(" + str(len(this.items)) + ")" }
+  public func __len__(this) -> int { return len(this.items) }
+  public func __contains__(this, item) -> bool { return this.items.contains(item) }
+  public func __call__(this, item) { this.items = this.items.append(item) }
+}
+
+var b = Box([1, 2])
+print(b)          # Box(2)
+print(2 in b)     # True
+b(3)
+print(len(b))     # 3
+```
+
+See `examples/magic_methods_demo.vnt`.
 
 ### Data blueprints
 

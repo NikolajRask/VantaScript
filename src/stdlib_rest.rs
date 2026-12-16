@@ -520,6 +520,7 @@ mod tests {
                 type_annotation: None,
                 optional: false,
                 variadic: false,
+                default: None,
             }],
             return_type: None,
             body: vec![Stmt::Return(Some(crate::ast::Expr::Object {

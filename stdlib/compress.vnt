@@ -1,0 +1,27 @@
+# Native stdlib module `compress` (implemented by the runtime).
+# Import:
+#   import compress from "compress"
+#   import * from "compress" as compress
+#
+# Gzip / zlib text compression. Compressed bytes are returned as standard Base64.
+#
+# compress.gzip(text: string) -> string
+#   Gzip UTF-8 bytes → Base64
+#
+# compress.gunzip(blob: string) -> string
+#   Inverse of gzip; errors on invalid Base64 / corrupt gzip / non-UTF-8
+#
+# compress.zlib(text: string) -> string
+#   zlib (DEFLATE + header/adler) → Base64
+#
+# compress.unzlib(blob: string) -> string
+#   Inverse of zlib
+#
+# compress.ratio(text: string) -> float
+#   gzip compressed_byte_len / utf8_byte_len; empty text → 0.0
+#
+# Example:
+#   import compress from "compress"
+#   var blob = compress.gzip("hello hello hello")
+#   print(compress.gunzip(blob))
+#   print(compress.ratio("hello hello hello"))

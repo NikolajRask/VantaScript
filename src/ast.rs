@@ -33,6 +33,10 @@ impl Span {
 pub enum TypeExpr {
     Named(String),
     Array(Box<TypeExpr>),
+    Map {
+        key: Box<TypeExpr>,
+        value: Box<TypeExpr>,
+    },
     Tuple(Vec<TypeExpr>),
     Union(Vec<TypeExpr>),
 }
@@ -45,8 +49,10 @@ pub enum BinaryOp {
     GreaterEqual,
     Less,
     LessEqual,
+    In,
     And,
     Or,
+    NullCoalesce,
     Add,
     Sub,
     Mul,
@@ -71,6 +77,8 @@ pub struct Param {
     pub type_annotation: Option<TypeExpr>,
     pub optional: bool,
     pub variadic: bool,
+    /// Evaluated at call time when the argument is omitted (`name = expr`).
+    pub default: Option<Expr>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,11 +101,23 @@ pub enum AssignTarget {
         object: Expr,
         field: String,
     },
+    Index {
+        object: Expr,
+        index: Expr,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum InterpPart {
+    Text(String),
+    Expr(Expr),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     String(String),
+    /// `f"Hello, {name}!"` — text segments mixed with evaluated expressions.
+    Interpolated(Vec<InterpPart>),
     Number(i64),
     Float(f64),
     Bool(bool),
@@ -107,6 +127,9 @@ pub enum Expr {
     Tuple(Vec<Expr>),
     Object {
         fields: Vec<(String, Expr)>,
+    },
+    Map {
+        entries: Vec<(Expr, Expr)>,
     },
     Index {
         object: Box<Expr>,
@@ -134,6 +157,7 @@ pub enum Expr {
     },
     Lambda {
         params: Vec<Param>,
+        return_type: Option<TypeExpr>,
         body: Vec<Stmt>,
     },
     /// `super(...)` or `super.method(...)`. `method == None` means parent constructor.
@@ -222,11 +246,17 @@ pub enum Stmt {
         type_annotation: Option<TypeExpr>,
         initializer: Expr,
         exported: bool,
+        global: bool,
         span: Span,
     },
     Assign {
         target: AssignTarget,
         op: AssignOp,
+        value: Expr,
+        span: Span,
+    },
+    GlobalModify {
+        name: String,
         value: Expr,
         span: Span,
     },

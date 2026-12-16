@@ -1,0 +1,17 @@
+var xs = [1, 2, 3, 4]
+
+print(xs.map((x) => x * 2))
+print(xs.filter((x) => x % 2 == 0))
+print(xs.reduce((acc, x) => acc + x, 0))
+print(xs.find((x) => x > 2))
+print(xs.find((x) => x > 9))
+print(xs.any((x) => x == 3))
+print(xs.all((x) => x > 0))
+print([].any((x) => True))
+print([].all((x) => False))
+
+func double(x) {
+  return x * 2
+}
+
+print(xs.map(double))

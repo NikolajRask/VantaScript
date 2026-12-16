@@ -1,0 +1,56 @@
+blueprint Vec2 {
+  public var x: int = 0
+  public var y: int = 0
+
+  public func constructor(this, x: int, y: int) {
+    this.x = x
+    this.y = y
+  }
+
+  public func __str__(this) -> string {
+    return "Vec2(" + str(this.x) + ", " + str(this.y) + ")"
+  }
+
+  public func __repr__(this) -> string {
+    return "Vec2{{x=" + str(this.x) + ", y=" + str(this.y) + "}}"
+  }
+
+  public func __eq__(this, other) -> bool {
+    return this.x == other.x and this.y == other.y
+  }
+
+  public func __add__(this, other) {
+    return Vec2(this.x + other.x, this.y + other.y)
+  }
+
+  public func __lt__(this, other) -> bool {
+    return this.x * this.x + this.y * this.y < other.x * other.x + other.y * other.y
+  }
+
+  public func __len__(this) -> int {
+    return 2
+  }
+
+  public func __contains__(this, n: int) -> bool {
+    return this.x == n or this.y == n
+  }
+
+  public func __call__(this, scale: int) {
+    return Vec2(this.x * scale, this.y * scale)
+  }
+}
+
+var a = Vec2(3, 4)
+var b = Vec2(3, 4)
+var c = Vec2(1, 2)
+
+print(a)
+print(str(a))
+print(a == b)
+print(a != c)
+print(a + c)
+print(c < a)
+print(len(a))
+print(3 in a)
+print(9 in a)
+print(a(2))

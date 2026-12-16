@@ -72,6 +72,10 @@ function findStdlibAliases(document) {
   if (!aliases.has("csv")) aliases.set("csv", "csv");
   if (!aliases.has("base64")) aliases.set("base64", "base64");
   if (!aliases.has("hash")) aliases.set("hash", "hash");
+  if (!aliases.has("uuid")) aliases.set("uuid", "uuid");
+  if (!aliases.has("color")) aliases.set("color", "color");
+  if (!aliases.has("crypto")) aliases.set("crypto", "crypto");
+  if (!aliases.has("compress")) aliases.set("compress", "compress");
 
   return aliases;
 }
@@ -365,7 +369,7 @@ function activate(context) {
           return undefined;
         }
 
-        return ["math", "random", "time", "json", "fetch", "test", "gui", "game", "chess", "graph", "rest", "sqlite", "fs", "stats", "os", "path", "regex", "csv", "base64", "hash"].map((name) => {
+        return ["math", "random", "time", "json", "fetch", "test", "gui", "game", "chess", "graph", "rest", "sqlite", "fs", "stats", "os", "path", "regex", "csv", "base64", "hash", "uuid", "color", "crypto", "compress"].map((name) => {
           const item = new vscode.CompletionItem(
             name,
             vscode.CompletionItemKind.Module
@@ -392,6 +396,10 @@ function activate(context) {
             csv: "Native csv module — parse, stringify, and validate CSV text",
             base64: "Native base64 module — encode and decode (standard + URL-safe)",
             hash: "Native hash module — sha256, md5, and file checksums",
+            uuid: "Native uuid module — v4 generation, nil, and validation",
+            color: "Native color module — pack/unpack 0xRRGGBB for gui",
+            crypto: "Native crypto module — AES-GCM, HMAC-SHA256, and CSPRNG",
+            compress: "Native compress module — gzip and zlib text compression",
           };
           item.documentation = new vscode.MarkdownString(docs[name]);
           item.insertText = name;

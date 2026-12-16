@@ -1,5 +1,5 @@
 use crate::error::{Result, VantaError};
-use crate::token::{Token, TokenKind};
+use crate::token::{StringPart, Token, TokenKind};
 
 pub struct Lexer {
     chars: Vec<char>,
@@ -22,195 +22,221 @@ impl Lexer {
         let mut tokens = Vec::new();
 
         loop {
-            self.skip_whitespace_except_newline();
+            match self.next_token()? {
+                Some(token) => {
+                    let is_eof = matches!(token.kind, TokenKind::Eof);
+                    tokens.push(token);
+                    if is_eof {
+                        break;
+                    }
+                }
+                None => continue, // skipped comment
+            }
+        }
 
-            let line = self.line;
-            let column = self.column;
+        Ok(tokens)
+    }
 
-            let Some(ch) = self.peek() else {
-                tokens.push(Token::new(TokenKind::Eof, line, column));
-                break;
-            };
+    /// Returns the next token, or `None` when a line comment was skipped.
+    fn next_token(&mut self) -> Result<Option<Token>> {
+        self.skip_whitespace_except_newline();
 
-            let token = match ch {
-                '\n' => {
+        let line = self.line;
+        let column = self.column;
+
+        let Some(ch) = self.peek() else {
+            return Ok(Some(Token::new(TokenKind::Eof, line, column)));
+        };
+
+        let token = match ch {
+            '\n' => {
+                self.advance();
+                Token::new(TokenKind::Newline, line, column)
+            }
+            '(' => {
+                self.advance();
+                Token::new(TokenKind::LeftParen, line, column)
+            }
+            ')' => {
+                self.advance();
+                Token::new(TokenKind::RightParen, line, column)
+            }
+            '{' => {
+                self.advance();
+                Token::new(TokenKind::LeftBrace, line, column)
+            }
+            '}' => {
+                self.advance();
+                Token::new(TokenKind::RightBrace, line, column)
+            }
+            '[' => {
+                self.advance();
+                Token::new(TokenKind::LeftBracket, line, column)
+            }
+            ']' => {
+                self.advance();
+                Token::new(TokenKind::RightBracket, line, column)
+            }
+            ',' => {
+                self.advance();
+                Token::new(TokenKind::Comma, line, column)
+            }
+            ':' => {
+                self.advance();
+                Token::new(TokenKind::Colon, line, column)
+            }
+            ';' => {
+                self.advance();
+                Token::new(TokenKind::Semicolon, line, column)
+            }
+            '.' => {
+                self.advance();
+                Token::new(TokenKind::Dot, line, column)
+            }
+            '=' => {
+                self.advance();
+                if self.peek() == Some('=') {
                     self.advance();
-                    Token::new(TokenKind::Newline, line, column)
-                }
-                '(' => {
+                    Token::new(TokenKind::EqualEqual, line, column)
+                } else if self.peek() == Some('>') {
                     self.advance();
-                    Token::new(TokenKind::LeftParen, line, column)
+                    Token::new(TokenKind::FatArrow, line, column)
+                } else {
+                    Token::new(TokenKind::Equal, line, column)
                 }
-                ')' => {
+            }
+            '!' => {
+                self.advance();
+                if self.peek() == Some('=') {
                     self.advance();
-                    Token::new(TokenKind::RightParen, line, column)
+                    Token::new(TokenKind::BangEqual, line, column)
+                } else {
+                    Token::new(TokenKind::Bang, line, column)
                 }
-                '{' => {
+            }
+            '&' => {
+                self.advance();
+                if self.peek() == Some('&') {
                     self.advance();
-                    Token::new(TokenKind::LeftBrace, line, column)
-                }
-                '}' => {
-                    self.advance();
-                    Token::new(TokenKind::RightBrace, line, column)
-                }
-                '[' => {
-                    self.advance();
-                    Token::new(TokenKind::LeftBracket, line, column)
-                }
-                ']' => {
-                    self.advance();
-                    Token::new(TokenKind::RightBracket, line, column)
-                }
-                ',' => {
-                    self.advance();
-                    Token::new(TokenKind::Comma, line, column)
-                }
-                ':' => {
-                    self.advance();
-                    Token::new(TokenKind::Colon, line, column)
-                }
-                ';' => {
-                    self.advance();
-                    Token::new(TokenKind::Semicolon, line, column)
-                }
-                '.' => {
-                    self.advance();
-                    Token::new(TokenKind::Dot, line, column)
-                }
-                '=' => {
-                    self.advance();
-                    if self.peek() == Some('=') {
-                        self.advance();
-                        Token::new(TokenKind::EqualEqual, line, column)
-                    } else if self.peek() == Some('>') {
-                        self.advance();
-                        Token::new(TokenKind::FatArrow, line, column)
-                    } else {
-                        Token::new(TokenKind::Equal, line, column)
-                    }
-                }
-                '!' => {
-                    self.advance();
-                    if self.peek() == Some('=') {
-                        self.advance();
-                        Token::new(TokenKind::BangEqual, line, column)
-                    } else {
-                        Token::new(TokenKind::Bang, line, column)
-                    }
-                }
-                '&' => {
-                    self.advance();
-                    if self.peek() == Some('&') {
-                        self.advance();
-                        Token::new(TokenKind::AmpAmp, line, column)
-                    } else {
-                        return Err(VantaError::new(
-                            "unexpected character `&` (did you mean `&&`?)",
-                            line,
-                            column,
-                        ));
-                    }
-                }
-                '|' => {
-                    self.advance();
-                    if self.peek() == Some('|') {
-                        self.advance();
-                        Token::new(TokenKind::PipePipe, line, column)
-                    } else {
-                        Token::new(TokenKind::Pipe, line, column)
-                    }
-                }
-                '>' => {
-                    self.advance();
-                    if self.peek() == Some('=') {
-                        self.advance();
-                        Token::new(TokenKind::GreaterEqual, line, column)
-                    } else {
-                        Token::new(TokenKind::Greater, line, column)
-                    }
-                }
-                '<' => {
-                    self.advance();
-                    if self.peek() == Some('=') {
-                        self.advance();
-                        Token::new(TokenKind::LessEqual, line, column)
-                    } else {
-                        Token::new(TokenKind::Less, line, column)
-                    }
-                }
-                '?' => {
-                    self.advance();
-                    Token::new(TokenKind::Question, line, column)
-                }
-                '+' => {
-                    self.advance();
-                    if self.peek() == Some('=') {
-                        self.advance();
-                        Token::new(TokenKind::PlusEqual, line, column)
-                    } else {
-                        Token::new(TokenKind::Plus, line, column)
-                    }
-                }
-                '%' => {
-                    self.advance();
-                    Token::new(TokenKind::Percent, line, column)
-                }
-                '*' => {
-                    self.advance();
-                    if self.peek() == Some('*') {
-                        self.advance();
-                        Token::new(TokenKind::StarStar, line, column)
-                    } else if self.peek() == Some('=') {
-                        self.advance();
-                        Token::new(TokenKind::StarEqual, line, column)
-                    } else {
-                        Token::new(TokenKind::Star, line, column)
-                    }
-                }
-                '/' => {
-                    self.advance();
-                    if self.peek() == Some('/') {
-                        self.advance();
-                        Token::new(TokenKind::SlashSlash, line, column)
-                    } else if self.peek() == Some('=') {
-                        self.advance();
-                        Token::new(TokenKind::SlashEqual, line, column)
-                    } else {
-                        Token::new(TokenKind::Slash, line, column)
-                    }
-                }
-                '-' => {
-                    self.advance();
-                    if self.peek() == Some('>') {
-                        self.advance();
-                        Token::new(TokenKind::Arrow, line, column)
-                    } else if self.peek() == Some('=') {
-                        self.advance();
-                        Token::new(TokenKind::MinusEqual, line, column)
-                    } else {
-                        Token::new(TokenKind::Minus, line, column)
-                    }
-                }
-                '"' => self.string_literal(line, column)?,
-                '#' => {
-                    self.skip_line_comment();
-                    continue;
-                }
-                c if c.is_ascii_digit() => self.number(line, column)?,
-                c if is_ident_start(c) => self.identifier(line, column),
-                c => {
+                    Token::new(TokenKind::AmpAmp, line, column)
+                } else {
                     return Err(VantaError::new(
-                        format!("unexpected character `{c}`"),
+                        "unexpected character `&` (did you mean `&&`?)",
                         line,
                         column,
                     ));
                 }
-            };
+            }
+            '|' => {
+                self.advance();
+                if self.peek() == Some('|') {
+                    self.advance();
+                    Token::new(TokenKind::PipePipe, line, column)
+                } else {
+                    Token::new(TokenKind::Pipe, line, column)
+                }
+            }
+            '>' => {
+                self.advance();
+                if self.peek() == Some('=') {
+                    self.advance();
+                    Token::new(TokenKind::GreaterEqual, line, column)
+                } else {
+                    Token::new(TokenKind::Greater, line, column)
+                }
+            }
+            '<' => {
+                self.advance();
+                if self.peek() == Some('=') {
+                    self.advance();
+                    Token::new(TokenKind::LessEqual, line, column)
+                } else {
+                    Token::new(TokenKind::Less, line, column)
+                }
+            }
+            '?' => {
+                self.advance();
+                if self.peek() == Some('?') {
+                    self.advance();
+                    Token::new(TokenKind::QuestionQuestion, line, column)
+                } else {
+                    Token::new(TokenKind::Question, line, column)
+                }
+            }
+            '+' => {
+                self.advance();
+                if self.peek() == Some('=') {
+                    self.advance();
+                    Token::new(TokenKind::PlusEqual, line, column)
+                } else {
+                    Token::new(TokenKind::Plus, line, column)
+                }
+            }
+            '%' => {
+                self.advance();
+                Token::new(TokenKind::Percent, line, column)
+            }
+            '*' => {
+                self.advance();
+                if self.peek() == Some('*') {
+                    self.advance();
+                    Token::new(TokenKind::StarStar, line, column)
+                } else if self.peek() == Some('=') {
+                    self.advance();
+                    Token::new(TokenKind::StarEqual, line, column)
+                } else {
+                    Token::new(TokenKind::Star, line, column)
+                }
+            }
+            '/' => {
+                self.advance();
+                if self.peek() == Some('/') {
+                    self.advance();
+                    Token::new(TokenKind::SlashSlash, line, column)
+                } else if self.peek() == Some('=') {
+                    self.advance();
+                    Token::new(TokenKind::SlashEqual, line, column)
+                } else {
+                    Token::new(TokenKind::Slash, line, column)
+                }
+            }
+            '-' => {
+                self.advance();
+                if self.peek() == Some('>') {
+                    self.advance();
+                    Token::new(TokenKind::Arrow, line, column)
+                } else if self.peek() == Some('=') {
+                    self.advance();
+                    Token::new(TokenKind::MinusEqual, line, column)
+                } else {
+                    Token::new(TokenKind::Minus, line, column)
+                }
+            }
+            '"' => self.string_literal(line, column, false)?,
+            '#' => {
+                self.skip_line_comment();
+                return Ok(None);
+            }
+            c if c.is_ascii_digit() => self.number(line, column)?,
+            c if is_ident_start(c) => {
+                // Python-style f-strings: `f"..."` / `F"..."`.
+                if matches!(c, 'f' | 'F') && self.peek_at(1) == Some('"') {
+                    self.advance(); // consume `f` / `F`
+                    self.string_literal(line, column, true)?
+                } else {
+                    self.identifier(line, column)
+                }
+            }
+            c => {
+                return Err(VantaError::new(
+                    format!("unexpected character `{c}`"),
+                    line,
+                    column,
+                ));
+            }
+        };
 
-            tokens.push(token);
-        }
-
-        Ok(tokens)
+        Ok(Some(token))
     }
 
     fn number(&mut self, line: usize, column: usize) -> Result<Token> {
@@ -319,14 +345,29 @@ impl Lexer {
         self.chars.get(self.pos + offset).copied()
     }
 
-    fn string_literal(&mut self, line: usize, column: usize) -> Result<Token> {
+    fn string_literal(
+        &mut self,
+        line: usize,
+        column: usize,
+        interpolate: bool,
+    ) -> Result<Token> {
         self.advance(); // opening "
-        let mut value = String::new();
+        let mut parts: Vec<StringPart> = Vec::new();
+        let mut text = String::new();
+        let mut has_expr = false;
 
         while let Some(ch) = self.peek() {
             if ch == '"' {
                 self.advance();
-                return Ok(Token::new(TokenKind::String(value), line, column));
+                if !has_expr {
+                    return Ok(Token::new(TokenKind::String(text), line, column));
+                }
+                parts.push(StringPart::Text(std::mem::take(&mut text)));
+                return Ok(Token::new(
+                    TokenKind::InterpolatedString(parts),
+                    line,
+                    column,
+                ));
             }
             if ch == '\n' {
                 return Err(VantaError::new(
@@ -358,11 +399,38 @@ impl Lexer {
                         ));
                     }
                 };
-                value.push(mapped);
+                text.push(mapped);
                 self.advance();
                 continue;
             }
-            value.push(ch);
+            if interpolate && ch == '{' {
+                if self.peek_at(1) == Some('{') {
+                    self.advance();
+                    self.advance();
+                    text.push('{');
+                    continue;
+                }
+                parts.push(StringPart::Text(std::mem::take(&mut text)));
+                has_expr = true;
+                self.advance(); // opening `{` of the hole
+                let expr_tokens = self.tokenize_interpolation_expr(line, column)?;
+                parts.push(StringPart::Expr(expr_tokens));
+                continue;
+            }
+            if interpolate && ch == '}' {
+                if self.peek_at(1) == Some('}') {
+                    self.advance();
+                    self.advance();
+                    text.push('}');
+                    continue;
+                }
+                return Err(VantaError::new(
+                    "unmatched `}` in f-string",
+                    self.line,
+                    self.column,
+                ));
+            }
+            text.push(ch);
             self.advance();
         }
 
@@ -371,6 +439,93 @@ impl Lexer {
             line,
             column,
         ))
+    }
+
+    /// Tokenize the expression inside `{...}` until the matching closing `}`.
+    fn tokenize_interpolation_expr(
+        &mut self,
+        string_line: usize,
+        string_column: usize,
+    ) -> Result<Vec<Token>> {
+        let mut tokens = Vec::new();
+        let mut depth: usize = 0;
+
+        // Allow newlines as whitespace inside interpolation holes.
+        self.skip_whitespace_and_newlines();
+        if self.peek() == Some('}') {
+            return Err(VantaError::new(
+                "empty interpolation expression",
+                self.line,
+                self.column,
+            ));
+        }
+
+        loop {
+            self.skip_whitespace_and_newlines();
+
+            let line = self.line;
+            let column = self.column;
+
+            let Some(ch) = self.peek() else {
+                return Err(VantaError::new(
+                    "unclosed `{` in string interpolation",
+                    string_line,
+                    string_column,
+                ));
+            };
+
+            if ch == '}' && depth == 0 {
+                self.advance(); // closing `}` of the hole
+                tokens.push(Token::new(TokenKind::Eof, line, column));
+                return Ok(tokens);
+            }
+
+            let Some(token) = self.next_token()? else {
+                continue; // skipped comment
+            };
+
+            if matches!(token.kind, TokenKind::Eof) {
+                return Err(VantaError::new(
+                    "unclosed `{` in string interpolation",
+                    string_line,
+                    string_column,
+                ));
+            }
+
+            match &token.kind {
+                TokenKind::LeftBrace => depth += 1,
+                TokenKind::RightBrace => {
+                    if depth == 0 {
+                        // Should have been handled by the peek check above.
+                        return Err(VantaError::new(
+                            "unclosed `{` in string interpolation",
+                            string_line,
+                            string_column,
+                        ));
+                    }
+                    depth -= 1;
+                }
+                TokenKind::Newline => {
+                    // Treat as whitespace inside holes; do not emit.
+                    continue;
+                }
+                _ => {}
+            }
+
+            tokens.push(token);
+        }
+    }
+
+    fn skip_whitespace_and_newlines(&mut self) {
+        while let Some(ch) = self.peek() {
+            if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' {
+                self.advance();
+            } else if ch == '#' {
+                self.skip_line_comment();
+            } else {
+                break;
+            }
+        }
     }
 
     fn identifier(&mut self, line: usize, column: usize) -> Token {
@@ -387,6 +542,8 @@ impl Lexer {
             "func" => TokenKind::Func,
             "var" => TokenKind::Var,
             "const" => TokenKind::Const,
+            "global" => TokenKind::Global,
+            "modify" => TokenKind::Modify,
             "for" => TokenKind::For,
             "in" => TokenKind::In,
             "while" => TokenKind::While,
@@ -418,6 +575,7 @@ impl Lexer {
             "try" => TokenKind::Try,
             "catch" => TokenKind::Catch,
             "throw" => TokenKind::Throw,
+            "magic" => TokenKind::Magic,
             "True" => TokenKind::Bool(true),
             "False" => TokenKind::Bool(false),
             "null" => TokenKind::Null,
@@ -571,5 +729,72 @@ mod tests {
         assert_eq!(tokens[0].kind, TokenKind::Number(1));
         assert_eq!(tokens[1].kind, TokenKind::Dot);
         assert_eq!(tokens[2].kind, TokenKind::Identifier("field".into()));
+    }
+
+    #[test]
+    fn tokenizes_plain_string_without_holes() {
+        let tokens = Lexer::new(r#""hello""#).tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::String("hello".into()));
+    }
+
+    #[test]
+    fn plain_string_keeps_braces_literal() {
+        let tokens = Lexer::new(r#""Hello, {name}!""#).tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::String("Hello, {name}!".into()));
+    }
+
+    #[test]
+    fn tokenizes_fstring_brace_escapes() {
+        let tokens = Lexer::new(r#"f"a{{b}}c""#).tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::String("a{b}c".into()));
+    }
+
+    #[test]
+    fn tokenizes_interpolated_fstring() {
+        let tokens = Lexer::new(r#"f"Hello, {name}!""#).tokenize().unwrap();
+        match &tokens[0].kind {
+            TokenKind::InterpolatedString(parts) => {
+                assert_eq!(parts.len(), 3);
+                assert_eq!(parts[0], StringPart::Text("Hello, ".into()));
+                match &parts[1] {
+                    StringPart::Expr(expr_tokens) => {
+                        assert_eq!(expr_tokens[0].kind, TokenKind::Identifier("name".into()));
+                        assert_eq!(expr_tokens.last().unwrap().kind, TokenKind::Eof);
+                    }
+                    other => panic!("expected expr part, got {other:?}"),
+                }
+                assert_eq!(parts[2], StringPart::Text("!".into()));
+            }
+            other => panic!("expected interpolated string, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn f_identifier_still_works() {
+        let tokens = Lexer::new("f + 1").tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Identifier("f".into()));
+        assert_eq!(tokens[1].kind, TokenKind::Plus);
+    }
+
+    #[test]
+    fn rejects_unclosed_interpolation() {
+        let err = Lexer::new("f\"hi {name").tokenize().unwrap_err();
+        assert!(
+            err.message.contains("unclosed `{`") || err.message.contains("unterminated string"),
+            "unexpected error: {}",
+            err.message
+        );
+    }
+
+    #[test]
+    fn rejects_empty_interpolation() {
+        let err = Lexer::new(r#"f"hi {}""#).tokenize().unwrap_err();
+        assert!(err.message.contains("empty interpolation"));
+    }
+
+    #[test]
+    fn rejects_unmatched_closing_brace_in_fstring() {
+        let err = Lexer::new(r#"f"hi }""#).tokenize().unwrap_err();
+        assert!(err.message.contains("unmatched `}`"));
     }
 }

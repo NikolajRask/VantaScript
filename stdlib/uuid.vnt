@@ -1,0 +1,25 @@
+# Native stdlib module `uuid` (implemented by the runtime).
+# Import:
+#   import uuid from "uuid"
+#   import * from "uuid" as uuid
+#
+# UUID helpers for scripting (not a CSPRNG).
+# `uuid.v4` uses the same RNG as `random` / `stats`, so `random.seed` makes it
+# deterministic.
+#
+# uuid.v4() -> string
+#   lowercase 8-4-4-4-12 UUID, version 4, RFC variant (10xx)
+#
+# uuid.nil() -> string
+#   00000000-0000-0000-0000-000000000000
+#
+# uuid.valid(text: string) -> bool
+#   true if text is hyphenated hex (case-insensitive)
+#
+# Example:
+#   import uuid from "uuid"
+#   import random from "random"
+#   random.seed(1)
+#   print(uuid.v4())
+#   print(uuid.nil())
+#   print(uuid.valid(uuid.v4()))
