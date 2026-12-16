@@ -16,7 +16,7 @@ Then visit `http://localhost:8080`.
 
 ## Status
 
-Minimal scaffold: lexer → parser → tree-walking interpreter. Supports `print`/`range`/`len`/`str`/`int`/`float`/`type`/`read`/`input`/`eval`, strings (including methods like `split` / `replace`), ints, floats, bools, arrays (including methods like `contains` / `append` / `sort`), tuples, objects, `interface` / `interface free`, `func`, `var`/`const`, `for`, `while`, `import`/`export` modules, and the native `random` / `math` / `time` / `json` / `test` / `graph` stdlibs.
+Minimal scaffold: lexer → parser → tree-walking interpreter. Supports `print`/`range`/`len`/`str`/`int`/`float`/`type`/`read`/`input`/`eval`, strings (including methods like `split` / `replace`), ints, floats, bools, arrays (including methods like `contains` / `append` / `sort`), tuples, objects, `interface` / `interface free`, `blueprint` classes, `func`, `var`/`const`, `for`, `while`, `import`/`export` modules, and the native `random` / `math` / `time` / `json` / `test` / `graph` stdlibs.
 
 ## Build & run
 
@@ -53,7 +53,7 @@ A TextMate grammar, IntelliSense for `math` / `random`, and file icons live in [
 
 ```bash
 # Cursor (folder name must match package.json version)
-EXT="$HOME/.cursor/extensions/vantascript.vantascript-0.6.1"
+EXT="$HOME/.cursor/extensions/vantascript.vantascript-0.6.2"
 ln -sfn "$(pwd)/editors/vscode" "$EXT"
 # If colors/completions vanish after a version bump, clear a stale obsolete flag:
 python3 -c "import json,os; p=os.path.expanduser('~/.cursor/extensions/.obsolete'); d=json.load(open(p));
@@ -61,10 +61,12 @@ python3 -c "import json,os; p=os.path.expanduser('~/.cursor/extensions/.obsolete
 json.dump(d, open(p,'w'), separators=(',',':'))"
 
 # VS Code
-ln -sfn "$(pwd)/editors/vscode" "$HOME/.vscode/extensions/vantascript.vantascript-0.6.1"
+ln -sfn "$(pwd)/editors/vscode" "$HOME/.vscode/extensions/vantascript.vantascript-0.6.2"
 ```
 
 Then run **Developer: Reload Window**. In the status bar, language mode should say **VantaScript** (not Plain Text / TypeScript).
+
+With `vantac` on your `PATH` (or a workspace `target/debug/vantac` build), the extension shows **type warnings** and parse errors as squiggles — for example `var x: string = "a"` followed by `x = 1`. Toggle via `vantascript.diagnostics.enable`; set `vantascript.vantacPath` if the binary is not on `PATH`.
 
 After `import math from "math"` (or `random` / `time` / `json` / `test` / `graph`), typing `math.` / `random.` / `time.` / `json.` / `test.` / `graph.` suggests members. Import paths also suggest those module names.
 
@@ -76,11 +78,12 @@ After `import math from "math"` (or `random` / `time` / `json` / `test` / `graph
 |------|------|
 | `src/token.rs` / `lexer.rs` | Source → tokens |
 | `src/ast.rs` / `parser.rs` | Tokens → AST |
+| `src/checker.rs` | Static type warnings for the editor / `vantac check` |
 | `src/interpreter.rs` | Tree-walking evaluation |
 | `src/main.rs` | `vantac` CLI |
 | `examples/` | Sample `.vnt` programs |
 | `stdlib/` | Builtin signature catalog |
-| `editors/vscode/` | Syntax highlighting extension |
+| `editors/vscode/` | Syntax highlighting + diagnostics extension |
 
 ## Variables
 
@@ -94,6 +97,40 @@ var name = "Vanta"
 # const cannot be reassigned
 const title: string = "Test"
 ```
+
+## Types
+
+Annotations are checked at runtime on declare, assign, args, and returns.
+
+| Type | Matches |
+|------|---------|
+| `string` | strings |
+| `int` | integers |
+| `float` | floats |
+| `number` | int or float |
+| `bool` | `True` / `False` |
+| `null` | `null` |
+| `void` | empty/`return` with no value (same runtime value as `null`) |
+| `any` | everything (unwraps `unknown`) |
+| `unknown` | everything on write; value may only flow into `unknown` / `any` |
+| `function` | functions |
+| `T[]` | arrays of `T` |
+| `(T, U)` | tuples |
+| `A \| B` | union (first matching arm wins) |
+
+```vnt
+type Id = string | int | null
+var x: Id = "a"
+var y: unknown = 1
+var z: any = y          # escape hatch from unknown
+print(z + 1)            # 2
+
+func noop() -> void {
+  return
+}
+```
+
+`type Name = …` declares a file-local alias (`type()` the builtin still works). See [`examples/types_demo.vnt`](examples/types_demo.vnt).
 
 ## String methods
 
@@ -439,8 +476,8 @@ Built-in module for parsing and working with JSON:
 import json from "json"
 
 read "sample.json" as text
-var data = json.parse(text)
-print(data.name)
+var payload = json.parse(text)
+print(payload.name)
 print(json.stringify(data, 2))
 print(json.keys(data))
 print(json.get(data, "missing", "fallback"))
@@ -515,6 +552,43 @@ print(x.h)
 ```
 
 Without `free`, the interface is sealed: extra fields on create or `obj.extra = …` are errors. Field separators in interfaces are newlines; semicolons are optional. Interfaces are file-local (not importable yet). See `examples/objects.vnt`.
+
+## Blueprints
+
+`blueprint` declares a class with `public` / `private` fields and methods. Methods take an explicit first parameter named `this`. Instantiate with `Name(args…)`, which runs `constructor`. Inherit with `blueprint Child(Parent)` or `blueprint Child(Parent:*)` (`:*` lets the child access the parent’s private members). Use `super(this, …)` / `super.method(this, …)` for parent calls.
+
+```vnt
+blueprint ParentCounter {
+  private var value: int = 0
+  public func constructor(this, start: int) { this.value = start }
+  public func get(this) -> int { return this.value }
+}
+
+blueprint Counter(ParentCounter:*) {
+  public func constructor(this, start: int) { super(this, start) }
+  public func inc(this) { this.value += 1 }
+}
+
+var c = Counter(10)
+c.inc()
+print(c.get())   # 11
+```
+
+See `examples/blueprint_demo.vnt`.
+
+### Data blueprints
+
+Field-only shorthand with an auto-generated constructor. `Type*` is public; `name?` is an optional ctor arg (must follow required fields; omitted → `null`). Inherit with `[Parent]` / `[Parent:*]` from another data blueprint only.
+
+```vnt
+data blueprint Point(x: int*, y: int*)
+data blueprint NamedPoint(z: int*, label?: string*)[Point:*]
+
+var p = NamedPoint(1, 2, 3, "hi")
+print(p.x)
+```
+
+See `examples/data_blueprint_demo.vnt`.
 
 ## Roadmap (later)
 

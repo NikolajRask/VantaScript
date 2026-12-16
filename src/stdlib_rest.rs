@@ -106,12 +106,14 @@ fn serve<W: Write>(
             Value::Object {
                 fields: header_fields,
                 interface_name: None,
+                blueprint_name: None,
             },
         );
         req_fields.insert("body".into(), Value::String(body));
         let req_value = Value::Object {
             fields: req_fields,
             interface_name: None,
+            blueprint_name: None,
         };
 
         let handler = find_handler(app_id, &method, &path);
@@ -182,6 +184,7 @@ fn app_handle(id: i64) -> Value {
     Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     }
 }
 

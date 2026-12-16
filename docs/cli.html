@@ -30,7 +30,7 @@
       <a href="guide/index.html">Overview</a>
       <a href="guide/variables.html">Variables</a>
       <a href="guide/types-and-values.html">Types & values</a>
-      <a href="guide/objects.html">Objects & interfaces</a>
+      <a href="guide/objects.html">Objects, interfaces & blueprints</a>
       <a href="guide/operators.html">Operators</a>
       <a href="guide/control-flow.html">Control flow</a>
       <a href="guide/functions.html">Functions</a>
@@ -48,10 +48,14 @@
         <h2>vantac</h2>
         <pre class="shell"><code>vantac &lt;file.vnt&gt;
 vantac run &lt;file.vnt&gt;
+vantac check &lt;file.vnt&gt;
+vantac check --json &lt;file.vnt&gt;
+vantac check --json -
 vantac help
 vantac -h
 vantac --help</code></pre>
         <p>Any argument that looks like a <code>.vnt</code> path (or exists as a file) is executed. Runtime and parse errors print to stderr and exit with status <code>1</code>.</p>
+        <p><code>vantac check</code> runs a static pass for annotated type mismatches and parse errors without executing the program. Warnings alone exit <code>0</code>; parse/lex errors exit <code>1</code>. <code>--json</code> prints a diagnostic array (use <code>-</code> to read source from stdin — used by the editor extension).</p>
 
         <h2>Repo wrappers</h2>
         <table>

@@ -37,4 +37,4 @@
 #
 # JSON APIs — compose with the json module:
 #   import json from "json"
-#   var data = json.parse(res.body)
+#   var payload = json.parse(res.body)

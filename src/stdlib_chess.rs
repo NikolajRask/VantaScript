@@ -216,6 +216,7 @@ fn game_handle(id: i64) -> Value {
     Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     }
 }
 
@@ -289,6 +290,7 @@ fn result_obj(ok: bool, message: &str) -> Value {
     Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     }
 }
 
@@ -913,6 +915,7 @@ fn move_to_value(mv: Move) -> Value {
     Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     }
 }
 

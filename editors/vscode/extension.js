@@ -1,9 +1,21 @@
 const vscode = require("vscode");
 const path = require("path");
 const fs = require("fs");
+const { spawn } = require("child_process");
 
 /** @type {{ math: any, random: any } | null} */
 let catalog = null;
+
+/** @type {vscode.DiagnosticCollection | null} */
+let diagnosticCollection = null;
+
+/** @type {Map<string, NodeJS.Timeout>} */
+const debounceTimers = new Map();
+
+/** @type {string | null} */
+let resolvedVantacPath = null;
+
+const DEBOUNCE_MS = 400;
 
 function loadCatalog() {
   if (catalog) return catalog;
@@ -109,8 +121,159 @@ function memberReceiver(document, position) {
   return match ? match[1] : null;
 }
 
+/**
+ * @returns {string | null}
+ */
+function findVantacBinary() {
+  if (resolvedVantacPath && fs.existsSync(resolvedVantacPath)) {
+    return resolvedVantacPath;
+  }
+
+  const config = vscode.workspace.getConfiguration("vantascript");
+  const configured = (config.get("vantacPath") || "vantac").trim();
+
+  const candidates = [];
+  if (configured && configured !== "vantac") {
+    candidates.push(configured);
+  }
+
+  const folders = vscode.workspace.workspaceFolders || [];
+  for (const folder of folders) {
+    const root = folder.uri.fsPath;
+    candidates.push(
+      path.join(root, "target", "debug", "vantac"),
+      path.join(root, "target", "release", "vantac")
+    );
+  }
+
+  candidates.push(configured || "vantac");
+
+  for (const candidate of candidates) {
+    if (candidate === "vantac" || candidate.includes(path.sep) || candidate.includes("/")) {
+      if (candidate !== "vantac" && !fs.existsSync(candidate)) {
+        continue;
+      }
+      if (candidate !== "vantac") {
+        resolvedVantacPath = candidate;
+        return candidate;
+      }
+    }
+  }
+
+  // Fall back to PATH lookup via spawning `vantac` directly.
+  resolvedVantacPath = configured || "vantac";
+  return resolvedVantacPath;
+}
+
+/**
+ * @param {vscode.TextDocument} document
+ */
+function scheduleDiagnostics(document) {
+  if (document.languageId !== "vantascript") return;
+
+  const key = document.uri.toString();
+  const existing = debounceTimers.get(key);
+  if (existing) clearTimeout(existing);
+
+  const timer = setTimeout(() => {
+    debounceTimers.delete(key);
+    runDiagnostics(document);
+  }, DEBOUNCE_MS);
+  debounceTimers.set(key, timer);
+}
+
+/**
+ * @param {vscode.TextDocument} document
+ */
+function runDiagnostics(document) {
+  if (!diagnosticCollection) return;
+
+  const config = vscode.workspace.getConfiguration("vantascript");
+  if (config.get("diagnostics.enable") === false) {
+    diagnosticCollection.delete(document.uri);
+    return;
+  }
+
+  const binary = findVantacBinary();
+  if (!binary) {
+    diagnosticCollection.delete(document.uri);
+    return;
+  }
+
+  const child = spawn(binary, ["check", "--json", "-"], {
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+
+  let stdout = "";
+  let stderr = "";
+
+  child.stdout.on("data", (chunk) => {
+    stdout += chunk.toString();
+  });
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk.toString();
+  });
+
+  child.on("error", (err) => {
+    // Binary missing from PATH — clear squiggles rather than spam.
+    console.warn("[vantascript] vantac not available:", err.message);
+    diagnosticCollection.delete(document.uri);
+  });
+
+  child.on("close", () => {
+    /** @type {vscode.Diagnostic[]} */
+    let diagnostics = [];
+    try {
+      const parsed = JSON.parse(stdout || "[]");
+      if (Array.isArray(parsed)) {
+        diagnostics = parsed.map(diagFromJson).filter(Boolean);
+      }
+    } catch (err) {
+      if (stderr.trim()) {
+        console.warn("[vantascript] check failed:", stderr.trim());
+      } else {
+        console.warn("[vantascript] invalid check JSON:", err.message);
+      }
+    }
+    diagnosticCollection.set(document.uri, diagnostics);
+  });
+
+  child.stdin.write(document.getText());
+  child.stdin.end();
+}
+
+/**
+ * @param {any} item
+ * @returns {vscode.Diagnostic | null}
+ */
+function diagFromJson(item) {
+  if (!item || typeof item.message !== "string") return null;
+
+  const line = Math.max(0, (item.line || 1) - 1);
+  const column = Math.max(0, (item.column || 1) - 1);
+  const endLine = Math.max(line, (item.endLine || item.line || 1) - 1);
+  const endColumn = Math.max(
+    column + 1,
+    (item.endColumn || (item.column || 1) + 1) - 1
+  );
+
+  const range = new vscode.Range(line, column, endLine, endColumn);
+  const severity =
+    item.severity === "error"
+      ? vscode.DiagnosticSeverity.Error
+      : vscode.DiagnosticSeverity.Warning;
+
+  const diag = new vscode.Diagnostic(range, item.message, severity);
+  diag.source = "vantascript";
+  return diag;
+}
+
 function activate(context) {
   const selector = { language: "vantascript", scheme: "*" };
+
+  diagnosticCollection =
+    vscode.languages.createDiagnosticCollection("vantascript");
+  context.subscriptions.push(diagnosticCollection);
 
   const memberProvider = vscode.languages.registerCompletionItemProvider(
     selector,
@@ -178,9 +341,50 @@ function activate(context) {
     "'"
   );
 
-  context.subscriptions.push(memberProvider, importProvider);
+  context.subscriptions.push(
+    memberProvider,
+    importProvider,
+    vscode.workspace.onDidOpenTextDocument((doc) => {
+      if (doc.languageId === "vantascript") scheduleDiagnostics(doc);
+    }),
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.document.languageId === "vantascript") {
+        scheduleDiagnostics(e.document);
+      }
+    }),
+    vscode.workspace.onDidSaveTextDocument((doc) => {
+      if (doc.languageId === "vantascript") runDiagnostics(doc);
+    }),
+    vscode.workspace.onDidCloseTextDocument((doc) => {
+      diagnosticCollection.delete(doc.uri);
+      const key = doc.uri.toString();
+      const timer = debounceTimers.get(key);
+      if (timer) {
+        clearTimeout(timer);
+        debounceTimers.delete(key);
+      }
+    }),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (
+        e.affectsConfiguration("vantascript.diagnostics.enable") ||
+        e.affectsConfiguration("vantascript.vantacPath")
+      ) {
+        resolvedVantacPath = null;
+        for (const doc of vscode.workspace.textDocuments) {
+          if (doc.languageId === "vantascript") scheduleDiagnostics(doc);
+        }
+      }
+    })
+  );
+
+  for (const doc of vscode.workspace.textDocuments) {
+    if (doc.languageId === "vantascript") scheduleDiagnostics(doc);
+  }
 }
 
-function deactivate() {}
+function deactivate() {
+  for (const timer of debounceTimers.values()) clearTimeout(timer);
+  debounceTimers.clear();
+}
 
 module.exports = { activate, deactivate };

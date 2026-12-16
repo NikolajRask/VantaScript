@@ -157,3 +157,4 @@ graph.savefig("demos/graph_demo.png")
 print("saved demos/graph_demo.png")
 print("showing gallery — Escape / close to exit")
 graph.show()
+

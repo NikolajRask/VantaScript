@@ -94,6 +94,7 @@ fn db_handle(id: i64) -> Value {
     Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     }
 }
 
@@ -322,6 +323,7 @@ fn execute_result(conn: &Connection) -> Value {
     Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     }
 }
 
@@ -360,6 +362,7 @@ fn row_to_object(
     Ok(Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     })
 }
 

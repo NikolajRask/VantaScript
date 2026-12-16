@@ -1,0 +1,31 @@
+# Unions, aliases, unknown, and void
+
+type Id = string | number | null
+
+var a: Id = "hello"
+var b: Id = 42
+var c: Id = null
+print(a)
+print(b)
+print(c)
+
+var u: unknown = 10
+print(type(u))   # runtime kind: int
+
+var escaped: any = u
+print(escaped + 1)
+
+func greet(name: string) -> void {
+  print("hi", name)
+  return
+}
+
+greet("Ada")
+
+type PointPair = (int, int)
+var p: PointPair = (1, 2)
+print(p)
+
+type NumList = (string | int)[]
+var nums: NumList = ["x", 1, 2]
+print(nums)

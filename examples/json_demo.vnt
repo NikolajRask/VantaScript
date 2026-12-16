@@ -1,10 +1,10 @@
 import json from "json"
 
 read "sample.json" as text
-var data = json.parse(text)
+var payload = json.parse(text)
 
-print(data.name)
-print(data.version)
-print(json.keys(data))
-print(json.get(data, "missing", "fallback"))
-print(json.stringify(data, 2))
+print(payload.name)
+print(payload.version)
+print(json.keys(payload))
+print(json.get(payload, "missing", "fallback"))
+print(json.stringify(payload, 2))

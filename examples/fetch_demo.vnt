@@ -6,8 +6,8 @@ print(res.status)
 print(res.ok)
 print(res.url)
 
-var data = json.parse(res.body)
-print(data.url)
+var payload = json.parse(res.body)
+print(payload.url)
 
 # Object literals only allow identifier keys; use json.parse for hyphenated header names.
 

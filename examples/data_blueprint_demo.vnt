@@ -1,0 +1,15 @@
+data blueprint Point(x: int*, y: int*)
+
+# Optional fields must come after required ones (same as function params).
+# Trailing `*` on a type makes the field public.
+data blueprint NamedPoint(z: int*, label?: string*)[Point:*]
+
+var p = NamedPoint(1, 2, 3, "hi")
+print(p.x)
+print(p.y)
+print(p.z)
+print(p.label) 
+
+var q = NamedPoint(10, 20, 30)
+print(q.label)
+print(type(q)) 

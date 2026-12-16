@@ -1,8 +1,40 @@
+/// 1-based source location range (end is exclusive column on `end_line`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub line: usize,
+    pub column: usize,
+    pub end_line: usize,
+    pub end_column: usize,
+}
+
+impl Span {
+    pub fn new(line: usize, column: usize, end_line: usize, end_column: usize) -> Self {
+        Self {
+            line,
+            column,
+            end_line,
+            end_column,
+        }
+    }
+
+    /// Single-character span at `line`:`column`.
+    pub fn at(line: usize, column: usize) -> Self {
+        Self::new(line, column, line, column.saturating_add(1))
+    }
+
+    /// Span covering `len` characters starting at the token.
+    pub fn from_token_len(line: usize, column: usize, len: usize) -> Self {
+        let end_column = column.saturating_add(len.max(1));
+        Self::new(line, column, line, end_column)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypeExpr {
     Named(String),
     Array(Box<TypeExpr>),
     Tuple(Vec<TypeExpr>),
+    Union(Vec<TypeExpr>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +136,11 @@ pub enum Expr {
         params: Vec<Param>,
         body: Vec<Stmt>,
     },
+    /// `super(...)` or `super.method(...)`. `method == None` means parent constructor.
+    SuperCall {
+        method: Option<String>,
+        args: Vec<Expr>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -138,6 +175,44 @@ pub struct TryCatch {
     pub body: Vec<Stmt>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Visibility {
+    Public,
+    Private,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlueprintField {
+    pub visibility: Visibility,
+    pub name: String,
+    pub type_annotation: Option<TypeExpr>,
+    pub initializer: Expr,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlueprintMethod {
+    pub visibility: Visibility,
+    pub name: String,
+    pub params: Vec<Param>,
+    pub return_type: Option<TypeExpr>,
+    pub body: Vec<Stmt>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlueprintParent {
+    pub name: String,
+    /// `true` when declared as `Parent:*` — child methods may access parent privates.
+    pub inherit_private: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DataBlueprintField {
+    pub name: String,
+    pub optional: bool,
+    pub public: bool,
+    pub type_annotation: TypeExpr,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     Expr(Expr),
@@ -147,16 +222,33 @@ pub enum Stmt {
         type_annotation: Option<TypeExpr>,
         initializer: Expr,
         exported: bool,
+        span: Span,
     },
     Assign {
         target: AssignTarget,
         op: AssignOp,
         value: Expr,
+        span: Span,
+    },
+    TypeAlias {
+        name: String,
+        ty: TypeExpr,
     },
     Interface {
         name: String,
         free: bool,
         fields: Vec<(String, TypeExpr)>,
+    },
+    Blueprint {
+        name: String,
+        parent: Option<BlueprintParent>,
+        fields: Vec<BlueprintField>,
+        methods: Vec<BlueprintMethod>,
+    },
+    DataBlueprint {
+        name: String,
+        parent: Option<BlueprintParent>,
+        fields: Vec<DataBlueprintField>,
     },
     For {
         index_name: Option<String>,
@@ -196,6 +288,7 @@ pub enum Stmt {
         return_type: Option<TypeExpr>,
         body: Vec<Stmt>,
         exported: bool,
+        span: Span,
     },
     ExportStar(ExportStarKind),
     ExportName(String),

@@ -3,8 +3,8 @@
 //! Import with:
 //! ```vnt
 //! import json from "json"
-//! var data = json.parse("{\"a\": 1}")
-//! print(json.stringify(data, 2))
+//! var payload = json.parse("{\"a\": 1}")
+//! print(json.stringify(payload, 2))
 //! ```
 
 use crate::error::{Result, VantaError};
@@ -219,11 +219,13 @@ fn json_set(values: &[Value]) -> Result<Value> {
         Value::Object {
             mut fields,
             interface_name,
+            blueprint_name,
         } => {
             fields.insert(key, value);
             Ok(Value::Object {
                 fields,
                 interface_name,
+                blueprint_name,
             })
         }
         other => Err(VantaError::new(
@@ -262,6 +264,7 @@ pub(crate) fn from_json(value: serde_json::Value) -> Value {
             Value::Object {
                 fields,
                 interface_name: None,
+                blueprint_name: None,
             }
         }
     }
@@ -308,6 +311,11 @@ pub(crate) fn to_json(value: &Value) -> Result<serde_json::Value> {
         )),
         Value::Function(_) => Err(VantaError::new(
             "json.stringify: cannot encode function value",
+            1,
+            1,
+        )),
+        Value::Unknown(_) => Err(VantaError::new(
+            "json.stringify: cannot encode value of type `unknown`",
             1,
             1,
         )),

@@ -199,6 +199,7 @@ fn response_to_value(resp: ureq::Response) -> Result<Value> {
         Value::Object {
             fields: header_fields,
             interface_name: None,
+            blueprint_name: None,
         },
     );
     fields.insert("body".into(), Value::String(body));
@@ -206,6 +207,7 @@ fn response_to_value(resp: ureq::Response) -> Result<Value> {
     Ok(Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     })
 }
 

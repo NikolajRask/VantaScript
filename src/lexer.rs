@@ -117,11 +117,7 @@ impl Lexer {
                         self.advance();
                         Token::new(TokenKind::PipePipe, line, column)
                     } else {
-                        return Err(VantaError::new(
-                            "unexpected character `|` (did you mean `||`?)",
-                            line,
-                            column,
-                        ));
+                        Token::new(TokenKind::Pipe, line, column)
                     }
                 }
                 '>' => {
@@ -408,6 +404,11 @@ impl Lexer {
             "builtin" => TokenKind::Builtin,
             "interface" => TokenKind::Interface,
             "free" => TokenKind::Free,
+            "blueprint" => TokenKind::Blueprint,
+            "data" => TokenKind::Data,
+            "public" => TokenKind::Public,
+            "private" => TokenKind::Private,
+            "super" => TokenKind::Super,
             "and" => TokenKind::And,
             "or" => TokenKind::Or,
             "not" => TokenKind::Not,
@@ -546,6 +547,11 @@ mod tests {
 
         let tokens = Lexer::new("!=").tokenize().unwrap();
         assert_eq!(tokens[0].kind, TokenKind::BangEqual);
+
+        let tokens = Lexer::new("string | null").tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Identifier("string".into()));
+        assert_eq!(tokens[1].kind, TokenKind::Pipe);
+        assert_eq!(tokens[2].kind, TokenKind::Null);
     }
 
     #[test]

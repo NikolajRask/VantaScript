@@ -300,6 +300,7 @@ fn object_fields(pairs: &[(&str, Value)]) -> Value {
     Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     }
 }
 

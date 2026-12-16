@@ -253,6 +253,7 @@ fn ok_result() -> Value {
     Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     }
 }
 
@@ -263,6 +264,7 @@ fn fail_result(message: String) -> Value {
     Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     }
 }
 

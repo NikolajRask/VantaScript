@@ -1,4 +1,5 @@
 pub mod ast;
+pub mod checker;
 pub mod error;
 pub mod interpreter;
 pub mod lexer;
@@ -19,6 +20,8 @@ pub mod stdlib_string;
 pub mod stdlib_test;
 pub mod stdlib_time;
 pub mod token;
+
+pub use checker::{check_source, Diagnostic, Severity};
 
 use error::{Result, VantaError};
 use interpreter::Interpreter;

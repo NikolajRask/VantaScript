@@ -1,0 +1,28 @@
+blueprint ParentCounter {
+  private var value: int = 0
+
+  public func constructor(this, start?: int) {
+    this.value = start
+  }
+
+  public func get(this) -> int {
+    return this.value
+  }
+}
+
+# Child with :* may access ParentCounter private fields
+blueprint Counter(ParentCounter:*) {
+  public func constructor(this, start: int) {
+    super(this, start)
+  }
+
+  public func inc(this) {
+    this.value += 1
+  }
+}
+
+var c: ParentCounter = Counter(10)
+c.inc()
+print(c.get())
+print(type(c))
+

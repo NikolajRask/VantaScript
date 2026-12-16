@@ -277,5 +277,6 @@ fn time_local(values: &[Value]) -> Result<Value> {
     Ok(Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     })
 }

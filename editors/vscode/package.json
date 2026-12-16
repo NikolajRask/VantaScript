@@ -1,8 +1,8 @@
 {
   "name": "vantascript",
   "displayName": "VantaScript",
-  "description": "Syntax highlighting, IntelliSense for math/random/time, and icons for VantaScript (.vnt)",
-  "version": "0.6.1",
+  "description": "Syntax highlighting, type diagnostics, IntelliSense for math/random/time, and icons for VantaScript (.vnt)",
+  "version": "0.6.2",
   "publisher": "vantascript",
   "engines": {
     "vscode": "^1.74.0"
@@ -17,6 +17,21 @@
   ],
   "main": "./extension.js",
   "contributes": {
+    "configuration": {
+      "title": "VantaScript",
+      "properties": {
+        "vantascript.diagnostics.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show in-editor type warnings and parse errors via `vantac check`."
+        },
+        "vantascript.vantacPath": {
+          "type": "string",
+          "default": "vantac",
+          "description": "Path to the `vantac` binary. Falls back to workspace `target/debug/vantac` or `target/release/vantac` when present."
+        }
+      }
+    },
     "languages": [
       {
         "id": "vantascript",

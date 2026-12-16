@@ -11,7 +11,7 @@ NAV = [
     ("Overview", "guide/index.html", "guide"),
     ("Variables", "guide/variables.html", "guide"),
     ("Types & values", "guide/types-and-values.html", "guide"),
-    ("Objects & interfaces", "guide/objects.html", "guide"),
+    ("Objects, interfaces & blueprints", "guide/objects.html", "guide"),
     ("Operators", "guide/operators.html", "guide"),
     ("Control flow", "guide/control-flow.html", "guide"),
     ("Functions", "guide/functions.html", "guide"),
@@ -265,7 +265,7 @@ PAGES["guide/index.html"] = (
         <p>The language is a working scaffold. Supported today:</p>
         <ul>
           <li>Strings, ints, floats, bools (<code>True</code>/<code>False</code>), <code>null</code>, arrays, tuples, objects</li>
-          <li><code>interface</code> / <code>interface free</code>, optional type annotations (<code>any</code>)</li>
+          <li><code>interface</code> / <code>interface free</code>, <code>blueprint</code> classes, optional type annotations (<code>any</code>)</li>
           <li><code>var</code> / <code>const</code>, <code>func</code>, <code>for</code>, <code>while</code>, <code>if</code>/<code>elif</code>/<code>else</code>, <code>match</code>, <code>try</code>/<code>catch</code>/<code>throw</code></li>
           <li><code>import</code> / <code>export</code> modules</li>
           <li>Builtins: <code>print</code>, <code>range</code>, <code>len</code>, <code>str</code>, <code>int</code>, <code>float</code>, <code>type</code>, <code>read</code>, <code>input</code></li>
@@ -274,8 +274,8 @@ PAGES["guide/index.html"] = (
 
         <h2>Not yet</h2>
         <ul>
-          <li>Methods on collections, classes, closures</li>
-          <li>First-class functions (functions are named, not values)</li>
+          <li>Closures with captured locals</li>
+          <li>Exporting / importing interfaces and blueprints across modules</li>
         </ul>
 
         <h2>Comments</h2>
@@ -493,11 +493,11 @@ print(type({ a: 1 })) # "{a}" when untyped</code></pre>
 )
 
 PAGES["guide/objects.html"] = (
-    "Objects & interfaces",
-    "Object literals, interface and interface free, member assignment.",
+    "Objects, interfaces & blueprints",
+    "Object literals, interfaces, and blueprint (class) declarations.",
     """
-        <h1>Objects &amp; interfaces</h1>
-        <p class="lead">Objects are maps of named fields. Interfaces describe required shapes; <code>free</code> allows additional fields.</p>
+        <h1>Objects, interfaces &amp; blueprints</h1>
+        <p class="lead">Objects are maps of named fields. Interfaces describe required shapes; <code>blueprint</code> declares classes with fields, methods, and <code>this</code>.</p>
 
         <h2>Object literals</h2>
         <pre class="vnt"><code>var o = {
@@ -547,6 +547,56 @@ print(x.h)</code></pre>
           <li>Sealed + extra field (create or <code>obj.extra = …</code>) → runtime error</li>
         </ul>
         <div class="note">Interfaces are file-local in v1 — they cannot be imported or exported yet. See <code>examples/objects.vnt</code>.</div>
+
+        <h2>Blueprints</h2>
+        <p>A <code>blueprint</code> is a class. Fields and methods require <code>public</code> or <code>private</code>. Methods take an explicit first parameter named <code>this</code>. Call <code>Name(args…)</code> to construct; that runs <code>constructor</code>.</p>
+        <pre class="vnt"><code>blueprint ParentCounter {
+  private var value: int = 0
+
+  public func constructor(this, start: int) {
+    this.value = start
+  }
+
+  public func get(this) -> int {
+    return this.value
+  }
+}
+
+# Parent:* lets the child use the parent's private members
+blueprint Counter(ParentCounter:*) {
+  public func constructor(this, start: int) {
+    super(this, start)
+  }
+
+  public func inc(this) {
+    this.value += 1
+  }
+}
+
+var c: ParentCounter = Counter(10)
+c.inc()
+print(c.get())   # 11
+print(type(c))   # Counter</code></pre>
+        <ul>
+          <li>Single inheritance: <code>blueprint Child(Parent)</code> or <code>blueprint Child(Parent:*)</code></li>
+          <li><code>:*</code> opens the parent’s private members to the child; without it, parent privates stay hidden</li>
+          <li><code>super(this, …)</code> calls the parent constructor; <code>super.method(this, …)</code> calls the parent method</li>
+          <li>Field defaults run ancestor → child before <code>constructor</code></li>
+          <li>Call sites omit <code>this</code>: <code>c.inc()</code>, not <code>c.inc(c)</code></li>
+          <li>Blueprints are file-local (not importable/exportable yet)</li>
+        </ul>
+
+        <h2>Data blueprints</h2>
+        <p>Compact field-only blueprints with an auto-generated constructor. No method body. Trailing <code>*</code> on a type makes the field public; <code>name?</code> makes the constructor parameter optional (omitted → <code>null</code>). Optional fields must come after required ones. Inherit only from other data blueprints with <code>[Parent]</code> / <code>[Parent:*]</code>. A normal <code>blueprint</code> may inherit a data blueprint.</p>
+        <pre class="vnt"><code>data blueprint Point(x: int*, y: int*)
+
+data blueprint NamedPoint(z: int*, label?: string*)[Point:*]
+
+var p = NamedPoint(1, 2, 3, "hi")
+print(p.x)
+var q = NamedPoint(10, 20, 30)
+print(q.label)   # null</code></pre>
+        <div class="note">See <code>examples/blueprint_demo.vnt</code> and <code>examples/data_blueprint_demo.vnt</code>.</div>
 """,
 )
 
@@ -1015,6 +1065,29 @@ var x: Test = {
 
 x.h = 10
 print(x.h)</code></pre>
+
+        <h2>blueprint_demo.vnt</h2>
+        <pre class="vnt"><code>blueprint ParentCounter {
+  private var value: int = 0
+  public func constructor(this, start: int) { this.value = start }
+  public func get(this) -> int { return this.value }
+}
+
+blueprint Counter(ParentCounter:*) {
+  public func constructor(this, start: int) { super(this, start) }
+  public func inc(this) { this.value += 1 }
+}
+
+var c = Counter(10)
+c.inc()
+print(c.get())</code></pre>
+
+        <h2>data_blueprint_demo.vnt</h2>
+        <pre class="vnt"><code>data blueprint Point(x: int*, y: int*)
+data blueprint NamedPoint(z: int*, label?: string*)[Point:*]
+
+var p = NamedPoint(1, 2, 3, "hi")
+print(p.x)</code></pre>
 
         <h2>random_demo.vnt</h2>
         <pre class="vnt"><code>import random from "random"

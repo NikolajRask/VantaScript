@@ -1,6 +1,7 @@
 use crate::ast::{
-    AssignOp, AssignTarget, BinaryOp, CasePattern, ExportStarKind, Expr, ImportKind, MatchArm,
-    Param, Program, Stmt, TryCatch, TypeExpr,
+    AssignOp, AssignTarget, BinaryOp, BlueprintField, BlueprintMethod, BlueprintParent, CasePattern,
+    DataBlueprintField, ExportStarKind, Expr, ImportKind, MatchArm, Param, Program, Span, Stmt,
+    TryCatch, TypeExpr, Visibility,
 };
 use crate::error::{Result, VantaError};
 use crate::lexer::Lexer;
@@ -23,10 +24,29 @@ pub enum Value {
     Object {
         fields: HashMap<String, Value>,
         interface_name: Option<String>,
+        blueprint_name: Option<String>,
     },
     Module(String),
     Function(Rc<FunctionObject>),
+    /// Runtime wrapper for values coerced to the `unknown` annotation (TS-like).
+    Unknown(Box<Value>),
     Null,
+}
+
+fn is_builtin_type_name(name: &str) -> bool {
+    matches!(
+        name,
+        "string"
+            | "int"
+            | "float"
+            | "number"
+            | "bool"
+            | "null"
+            | "any"
+            | "function"
+            | "unknown"
+            | "void"
+    )
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +61,31 @@ pub struct FunctionObject {
 struct InterfaceDef {
     free: bool,
     fields: Vec<(String, TypeExpr)>,
+}
+
+#[derive(Debug, Clone)]
+struct BlueprintFieldDef {
+    visibility: Visibility,
+    optional: bool,
+    type_annotation: Option<TypeExpr>,
+    initializer: Expr,
+}
+
+#[derive(Debug, Clone)]
+struct BlueprintMethodDef {
+    visibility: Visibility,
+    function: Rc<FunctionObject>,
+}
+
+#[derive(Debug, Clone)]
+struct BlueprintDef {
+    is_data: bool,
+    parent: Option<String>,
+    inherit_private: bool,
+    fields: Vec<(String, BlueprintFieldDef)>,
+    methods: HashMap<String, BlueprintMethodDef>,
+    /// Own data-field specs for data blueprints (used when children build ctors).
+    data_fields: Vec<DataBlueprintField>,
 }
 
 impl Value {
@@ -79,6 +124,7 @@ impl Value {
             }
             Value::Module(path) => format!("<module {path}>"),
             Value::Function(f) => format!("<function {}>", f.name),
+            Value::Unknown(inner) => inner.display(),
             Value::Null => "null".to_string(),
         }
     }
@@ -107,8 +153,11 @@ impl Value {
             Value::Object {
                 fields,
                 interface_name,
+                blueprint_name,
             } => {
-                if let Some(name) = interface_name {
+                if let Some(name) = blueprint_name {
+                    name.clone()
+                } else if let Some(name) = interface_name {
                     name.clone()
                 } else {
                     let mut keys: Vec<_> = fields.keys().cloned().collect();
@@ -118,7 +167,49 @@ impl Value {
             }
             Value::Module(_) => "module".to_string(),
             Value::Function(_) => "function".to_string(),
+            Value::Unknown(_) => "unknown".to_string(),
             Value::Null => "null".to_string(),
+        }
+    }
+
+    /// Dynamic kind for `type()`, peeling `unknown` wrappers (TS `typeof` behavior).
+    pub(crate) fn runtime_type_name(&self) -> String {
+        match self {
+            Value::Unknown(inner) => inner.runtime_type_name(),
+            other => other.type_name(),
+        }
+    }
+
+    fn peel_unknown(&self) -> &Value {
+        match self {
+            Value::Unknown(inner) => inner.peel_unknown(),
+            other => other,
+        }
+    }
+
+    fn wrap_unknown(self) -> Value {
+        match self {
+            Value::Unknown(_) => self,
+            other => Value::Unknown(Box::new(other)),
+        }
+    }
+
+    fn unwrap_unknown(self) -> Value {
+        match self {
+            Value::Unknown(inner) => inner.unwrap_unknown(),
+            other => other,
+        }
+    }
+
+    fn reject_unknown(&self) -> Result<()> {
+        if matches!(self, Value::Unknown(_)) {
+            Err(VantaError::new(
+                "cannot use value of type `unknown` without assigning through `any`",
+                1,
+                1,
+            ))
+        } else {
+            Ok(())
         }
     }
 
@@ -138,6 +229,7 @@ impl Value {
 struct Binding {
     value: Value,
     mutable: bool,
+    declared_type: Option<TypeExpr>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,6 +305,7 @@ impl ModuleData {
                 Binding {
                     value,
                     mutable: false,
+                    declared_type: None,
                 },
             );
         }
@@ -370,6 +463,10 @@ pub struct Interpreter<W: Write> {
     globals: HashMap<String, Binding>,
     locals: HashMap<String, Binding>,
     interfaces: HashMap<String, InterfaceDef>,
+    blueprints: HashMap<String, BlueprintDef>,
+    type_aliases: HashMap<String, TypeExpr>,
+    /// Blueprint name whose method body is currently executing (for private access).
+    method_blueprint: Option<String>,
     rng: Rc<RefCell<crate::stdlib_random::Rng>>,
     function_depth: usize,
     loop_depth: usize,
@@ -415,6 +512,9 @@ impl<W: Write> Interpreter<W> {
             globals: HashMap::new(),
             locals: HashMap::new(),
             interfaces: HashMap::new(),
+            blueprints: HashMap::new(),
+            type_aliases: HashMap::new(),
+            method_blueprint: None,
             rng: Rc::new(RefCell::new(crate::stdlib_random::Rng::default())),
             function_depth: 0,
             loop_depth: 0,
@@ -435,6 +535,7 @@ impl<W: Write> Interpreter<W> {
             Binding {
                 value: Value::String(name.to_string()),
                 mutable: false,
+                declared_type: None,
             },
         );
     }
@@ -492,18 +593,28 @@ impl<W: Write> Interpreter<W> {
                 type_annotation,
                 initializer,
                 exported,
+                ..
             } => {
                 let mut value = self.eval_expr(initializer)?;
                 if let Some(expected) = type_annotation {
                     value = self.coerce_to_type(name, expected, value)?;
                 }
-                self.declare(name.clone(), value, *mutable)?;
+                self.declare_with_type(name.clone(), value, *mutable, type_annotation.clone())?;
                 if *exported {
                     self.explicit_exports.insert(name.clone());
                 }
                 Ok(Flow::None)
             }
-            Stmt::Assign { target, op, value } => {
+            Stmt::TypeAlias { name, ty } => {
+                self.register_type_alias(name, ty)?;
+                Ok(Flow::None)
+            }
+            Stmt::Assign {
+                target,
+                op,
+                value,
+                ..
+            } => {
                 let rhs = self.eval_expr(value)?;
                 let evaluated = match op {
                     AssignOp::Assign => rhs,
@@ -530,12 +641,23 @@ impl<W: Write> Interpreter<W> {
                         1,
                     ));
                 }
-                if matches!(
-                    name.as_str(),
-                    "string" | "int" | "float" | "number" | "bool" | "null" | "any" | "function"
-                ) {
+                if self.blueprints.contains_key(name) {
+                    return Err(VantaError::new(
+                        format!("cannot redefine blueprint `{name}` as interface"),
+                        1,
+                        1,
+                    ));
+                }
+                if is_builtin_type_name(name) {
                     return Err(VantaError::new(
                         format!("cannot redefine builtin type `{name}` as interface"),
+                        1,
+                        1,
+                    ));
+                }
+                if self.type_aliases.contains_key(name) {
+                    return Err(VantaError::new(
+                        format!("cannot redefine type alias `{name}` as interface"),
                         1,
                         1,
                     ));
@@ -547,6 +669,23 @@ impl<W: Write> Interpreter<W> {
                         fields: fields.clone(),
                     },
                 );
+                Ok(Flow::None)
+            }
+            Stmt::Blueprint {
+                name,
+                parent,
+                fields,
+                methods,
+            } => {
+                self.register_blueprint(name, parent.as_ref(), fields, methods, false)?;
+                Ok(Flow::None)
+            }
+            Stmt::DataBlueprint {
+                name,
+                parent,
+                fields,
+            } => {
+                self.register_data_blueprint(name, parent.as_ref(), fields)?;
                 Ok(Flow::None)
             }
             Stmt::For {
@@ -605,10 +744,18 @@ impl<W: Write> Interpreter<W> {
                 return_type,
                 body,
                 exported,
+                ..
             } => {
                 if is_builtin_name(name) {
                     return Err(VantaError::new(
                         format!("cannot redefine builtin function `{name}`"),
+                        1,
+                        1,
+                    ));
+                }
+                if self.blueprints.contains_key(name) {
+                    return Err(VantaError::new(
+                        format!("cannot redefine blueprint `{name}` as function"),
                         1,
                         1,
                     ));
@@ -780,6 +927,7 @@ impl<W: Write> Interpreter<W> {
                     let error_value = Value::Object {
                         fields,
                         interface_name: None,
+                        blueprint_name: None,
                     };
 
                     let saved = self.save_bindings(std::iter::once(name));
@@ -1001,11 +1149,707 @@ impl<W: Write> Interpreter<W> {
         }
     }
 
+    fn register_blueprint(
+        &mut self,
+        name: &str,
+        parent: Option<&BlueprintParent>,
+        fields: &[BlueprintField],
+        methods: &[BlueprintMethod],
+        is_data: bool,
+    ) -> Result<()> {
+        self.ensure_blueprint_name_available(name)?;
+
+        let (parent_name, inherit_private) =
+            self.resolve_blueprint_parent(name, parent, /*require_data_parent*/ false)?;
+
+        // Own fields must not collide with ancestor fields.
+        if let Some(ref pname) = parent_name {
+            let ancestors = self.blueprint_chain_root_to_leaf(pname)?;
+            for field in fields {
+                for ancestor in &ancestors {
+                    if let Some(bp) = self.blueprints.get(ancestor) {
+                        if bp.fields.iter().any(|(n, _)| n == &field.name) {
+                            return Err(VantaError::new(
+                                format!(
+                                    "blueprint `{name}` redeclares field `{}` from ancestor `{ancestor}`",
+                                    field.name
+                                ),
+                                1,
+                                1,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut field_defs = Vec::with_capacity(fields.len());
+        for field in fields {
+            field_defs.push((
+                field.name.clone(),
+                BlueprintFieldDef {
+                    visibility: field.visibility,
+                    optional: false,
+                    type_annotation: field.type_annotation.clone(),
+                    initializer: field.initializer.clone(),
+                },
+            ));
+        }
+
+        let mut method_defs = HashMap::new();
+        for method in methods {
+            let function = Rc::new(FunctionObject {
+                name: format!("{name}.{}", method.name),
+                params: method.params.clone(),
+                return_type: method.return_type.clone(),
+                body: method.body.clone(),
+            });
+            method_defs.insert(
+                method.name.clone(),
+                BlueprintMethodDef {
+                    visibility: method.visibility,
+                    function,
+                },
+            );
+        }
+
+        self.blueprints.insert(
+            name.to_string(),
+            BlueprintDef {
+                is_data,
+                parent: parent_name,
+                inherit_private,
+                fields: field_defs,
+                methods: method_defs,
+                data_fields: Vec::new(),
+            },
+        );
+        Ok(())
+    }
+
+    fn register_data_blueprint(
+        &mut self,
+        name: &str,
+        parent: Option<&BlueprintParent>,
+        fields: &[DataBlueprintField],
+    ) -> Result<()> {
+        self.ensure_blueprint_name_available(name)?;
+
+        let (parent_name, inherit_private) =
+            self.resolve_blueprint_parent(name, parent, /*require_data_parent*/ true)?;
+
+        if let Some(ref pname) = parent_name {
+            let ancestors = self.blueprint_chain_root_to_leaf(pname)?;
+            for field in fields {
+                for ancestor in &ancestors {
+                    if let Some(bp) = self.blueprints.get(ancestor) {
+                        if bp.fields.iter().any(|(n, _)| n == &field.name) {
+                            return Err(VantaError::new(
+                                format!(
+                                    "data blueprint `{name}` redeclares field `{}` from ancestor `{ancestor}`",
+                                    field.name
+                                ),
+                                1,
+                                1,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Collect ancestor data fields (root → parent) for ctor params / super args.
+        let mut ancestor_data_fields: Vec<DataBlueprintField> = Vec::new();
+        if let Some(ref pname) = parent_name {
+            let chain = self.blueprint_chain_root_to_leaf(pname)?;
+            for ancestor in &chain {
+                let bp = self.blueprints.get(ancestor).ok_or_else(|| {
+                    VantaError::new(format!("undefined blueprint `{ancestor}`"), 1, 1)
+                })?;
+                if !bp.is_data {
+                    return Err(VantaError::new(
+                        format!(
+                            "data blueprint `{name}` can only inherit from a data blueprint (`{ancestor}` is not data)"
+                        ),
+                        1,
+                        1,
+                    ));
+                }
+                ancestor_data_fields.extend(bp.data_fields.clone());
+            }
+        }
+
+        let mut ctor_params = Vec::new();
+        ctor_params.push(Param {
+            name: "this".to_string(),
+            type_annotation: None,
+            optional: false,
+            variadic: false,
+        });
+        for field in ancestor_data_fields.iter().chain(fields.iter()) {
+            ctor_params.push(Param {
+                name: field.name.clone(),
+                type_annotation: Some(field.type_annotation.clone()),
+                optional: field.optional,
+                variadic: false,
+            });
+        }
+
+        // Validate combined optional ordering (skip leading `this`).
+        let mut seen_optional = false;
+        for param in ctor_params.iter().skip(1) {
+            if param.optional {
+                seen_optional = true;
+            } else if seen_optional {
+                return Err(VantaError::new(
+                    format!(
+                        "required parameter `{}` cannot follow an optional parameter in data blueprint `{name}` constructor",
+                        param.name
+                    ),
+                    1,
+                    1,
+                ));
+            }
+        }
+
+        let mut body = Vec::new();
+        if parent_name.is_some() {
+            let mut super_args = vec![Expr::Identifier("this".into())];
+            for field in &ancestor_data_fields {
+                super_args.push(Expr::Identifier(field.name.clone()));
+            }
+            body.push(Stmt::Expr(Expr::SuperCall {
+                method: None,
+                args: super_args,
+            }));
+        }
+        for field in fields {
+            body.push(Stmt::Assign {
+                target: AssignTarget::Member {
+                    object: Expr::Identifier("this".into()),
+                    field: field.name.clone(),
+                },
+                op: AssignOp::Assign,
+                value: Expr::Identifier(field.name.clone()),
+                span: Span::at(1, 1),
+            });
+        }
+
+        let mut field_defs = Vec::with_capacity(fields.len());
+        for field in fields {
+            let visibility = if field.public {
+                Visibility::Public
+            } else {
+                Visibility::Private
+            };
+            field_defs.push((
+                field.name.clone(),
+                BlueprintFieldDef {
+                    visibility,
+                    optional: field.optional,
+                    type_annotation: Some(field.type_annotation.clone()),
+                    initializer: Expr::Null,
+                },
+            ));
+        }
+
+        let constructor = Rc::new(FunctionObject {
+            name: format!("{name}.constructor"),
+            params: ctor_params,
+            return_type: None,
+            body,
+        });
+        let mut method_defs = HashMap::new();
+        method_defs.insert(
+            "constructor".to_string(),
+            BlueprintMethodDef {
+                visibility: Visibility::Public,
+                function: constructor,
+            },
+        );
+
+        self.blueprints.insert(
+            name.to_string(),
+            BlueprintDef {
+                is_data: true,
+                parent: parent_name,
+                inherit_private,
+                fields: field_defs,
+                methods: method_defs,
+                data_fields: fields.to_vec(),
+            },
+        );
+        Ok(())
+    }
+
+    fn ensure_blueprint_name_available(&self, name: &str) -> Result<()> {
+        if self.blueprints.contains_key(name) {
+            return Err(VantaError::new(
+                format!("blueprint `{name}` is already defined"),
+                1,
+                1,
+            ));
+        }
+        if self.interfaces.contains_key(name) {
+            return Err(VantaError::new(
+                format!("cannot redefine interface `{name}` as blueprint"),
+                1,
+                1,
+            ));
+        }
+        if self.functions.contains_key(name) {
+            return Err(VantaError::new(
+                format!("cannot redefine function `{name}` as blueprint"),
+                1,
+                1,
+            ));
+        }
+        if is_builtin_name(name) || is_builtin_type_name(name) {
+            return Err(VantaError::new(
+                format!("cannot redefine builtin `{name}` as blueprint"),
+                1,
+                1,
+            ));
+        }
+        if self.type_aliases.contains_key(name) {
+            return Err(VantaError::new(
+                format!("cannot redefine type alias `{name}` as blueprint"),
+                1,
+                1,
+            ));
+        }
+        Ok(())
+    }
+
+    fn register_type_alias(&mut self, name: &str, ty: &TypeExpr) -> Result<()> {
+        if is_builtin_type_name(name) || is_builtin_name(name) {
+            return Err(VantaError::new(
+                format!("cannot redefine builtin `{name}` as type alias"),
+                1,
+                1,
+            ));
+        }
+        if self.type_aliases.contains_key(name) {
+            return Err(VantaError::new(
+                format!("type alias `{name}` is already defined"),
+                1,
+                1,
+            ));
+        }
+        if self.interfaces.contains_key(name) {
+            return Err(VantaError::new(
+                format!("cannot redefine interface `{name}` as type alias"),
+                1,
+                1,
+            ));
+        }
+        if self.blueprints.contains_key(name) {
+            return Err(VantaError::new(
+                format!("cannot redefine blueprint `{name}` as type alias"),
+                1,
+                1,
+            ));
+        }
+        // Detect cycles in the alias being defined.
+        self.type_aliases.insert(name.to_string(), ty.clone());
+        if let Err(err) = self.resolve_type(ty) {
+            self.type_aliases.remove(name);
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    fn resolve_type(&self, ty: &TypeExpr) -> Result<TypeExpr> {
+        self.resolve_type_inner(ty, &mut HashSet::new())
+    }
+
+    fn resolve_type_inner(
+        &self,
+        ty: &TypeExpr,
+        stack: &mut HashSet<String>,
+    ) -> Result<TypeExpr> {
+        match ty {
+            TypeExpr::Named(name) => {
+                if let Some(aliased) = self.type_aliases.get(name) {
+                    if !stack.insert(name.clone()) {
+                        return Err(VantaError::new(
+                            format!("cyclic type alias involving `{name}`"),
+                            1,
+                            1,
+                        ));
+                    }
+                    let resolved = self.resolve_type_inner(aliased, stack)?;
+                    stack.remove(name);
+                    Ok(resolved)
+                } else {
+                    Ok(TypeExpr::Named(name.clone()))
+                }
+            }
+            TypeExpr::Array(inner) => Ok(TypeExpr::Array(Box::new(
+                self.resolve_type_inner(inner, stack)?,
+            ))),
+            TypeExpr::Tuple(parts) => {
+                let mut out = Vec::with_capacity(parts.len());
+                for part in parts {
+                    out.push(self.resolve_type_inner(part, stack)?);
+                }
+                Ok(TypeExpr::Tuple(out))
+            }
+            TypeExpr::Union(parts) => {
+                let mut out = Vec::with_capacity(parts.len());
+                for part in parts {
+                    out.push(self.resolve_type_inner(part, stack)?);
+                }
+                Ok(TypeExpr::Union(out))
+            }
+        }
+    }
+
+    fn resolve_blueprint_parent(
+        &self,
+        name: &str,
+        parent: Option<&BlueprintParent>,
+        require_data_parent: bool,
+    ) -> Result<(Option<String>, bool)> {
+        let Some(parent) = parent else {
+            return Ok((None, false));
+        };
+        let Some(parent_bp) = self.blueprints.get(&parent.name) else {
+            return Err(VantaError::new(
+                format!("unknown parent blueprint `{}`", parent.name),
+                1,
+                1,
+            ));
+        };
+        if require_data_parent && !parent_bp.is_data {
+            return Err(VantaError::new(
+                format!(
+                    "data blueprint `{name}` can only inherit from a data blueprint (`{}` is not data)",
+                    parent.name
+                ),
+                1,
+                1,
+            ));
+        }
+        if parent.name == name {
+            return Err(VantaError::new(
+                format!("blueprint `{name}` cannot inherit from itself"),
+                1,
+                1,
+            ));
+        }
+        let mut walk = Some(parent.name.as_str());
+        let mut seen = HashSet::new();
+        seen.insert(name.to_string());
+        while let Some(cur) = walk {
+            if !seen.insert(cur.to_string()) {
+                return Err(VantaError::new(
+                    format!("circular blueprint inheritance involving `{name}`"),
+                    1,
+                    1,
+                ));
+            }
+            walk = self
+                .blueprints
+                .get(cur)
+                .and_then(|bp| bp.parent.as_deref());
+        }
+        Ok((Some(parent.name.clone()), parent.inherit_private))
+    }
+
+    fn blueprint_chain_root_to_leaf(&self, name: &str) -> Result<Vec<String>> {
+        let mut chain = Vec::new();
+        let mut cur = Some(name.to_string());
+        let mut seen = HashSet::new();
+        while let Some(n) = cur {
+            if !seen.insert(n.clone()) {
+                return Err(VantaError::new(
+                    format!("circular blueprint inheritance involving `{name}`"),
+                    1,
+                    1,
+                ));
+            }
+            let parent = self.blueprints.get(&n).and_then(|bp| bp.parent.clone());
+            chain.push(n);
+            cur = parent;
+        }
+        chain.reverse();
+        Ok(chain)
+    }
+
+    fn is_blueprint_subtype(&self, child: &str, parent: &str) -> bool {
+        let mut cur = Some(child);
+        let mut seen = HashSet::new();
+        while let Some(name) = cur {
+            if !seen.insert(name.to_string()) {
+                return false;
+            }
+            if name == parent {
+                return true;
+            }
+            cur = self
+                .blueprints
+                .get(name)
+                .and_then(|bp| bp.parent.as_deref());
+        }
+        false
+    }
+
+    fn find_field_def(
+        &self,
+        start_blueprint: &str,
+        field: &str,
+    ) -> Option<(String, BlueprintFieldDef)> {
+        let mut cur = Some(start_blueprint);
+        let mut seen = HashSet::new();
+        while let Some(name) = cur {
+            if !seen.insert(name.to_string()) {
+                return None;
+            }
+            let bp = self.blueprints.get(name)?;
+            if let Some((_, def)) = bp.fields.iter().find(|(n, _)| n == field) {
+                return Some((name.to_string(), def.clone()));
+            }
+            cur = bp.parent.as_deref();
+        }
+        None
+    }
+
+    fn find_method_def(
+        &self,
+        start_blueprint: &str,
+        method: &str,
+    ) -> Option<(String, BlueprintMethodDef)> {
+        let mut cur = Some(start_blueprint);
+        let mut seen = HashSet::new();
+        while let Some(name) = cur {
+            if !seen.insert(name.to_string()) {
+                return None;
+            }
+            let bp = self.blueprints.get(name)?;
+            if let Some(def) = bp.methods.get(method) {
+                return Some((name.to_string(), def.clone()));
+            }
+            cur = bp.parent.as_deref();
+        }
+        None
+    }
+
+    fn construct_blueprint(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
+        let chain = self.blueprint_chain_root_to_leaf(name)?;
+        let mut fields = HashMap::new();
+        for bp_name in &chain {
+            let blueprint = self.blueprints.get(bp_name).cloned().ok_or_else(|| {
+                VantaError::new(format!("undefined blueprint `{bp_name}`"), 1, 1)
+            })?;
+            for (field_name, field_def) in &blueprint.fields {
+                let mut value = self.eval_expr(&field_def.initializer)?;
+                // Data fields start as `null` until the constructor assigns; skip coerce for null.
+                if let Some(ty) = &field_def.type_annotation {
+                    if !matches!(value, Value::Null) {
+                        value = self.coerce_to_type(field_name, ty, value)?;
+                    }
+                }
+                fields.insert(field_name.clone(), value);
+            }
+        }
+
+        let instance = Value::Object {
+            fields,
+            interface_name: None,
+            blueprint_name: Some(name.to_string()),
+        };
+
+        let constructor = self
+            .blueprints
+            .get(name)
+            .and_then(|bp| bp.methods.get("constructor").cloned())
+            .ok_or_else(|| {
+                VantaError::new(
+                    format!("blueprint `{name}` has no `constructor`"),
+                    1,
+                    1,
+                )
+            })?;
+
+        let mut call_args = Vec::with_capacity(args.len() + 1);
+        call_args.push(instance);
+        call_args.extend(args);
+
+        let previous_bp = self.method_blueprint.replace(name.to_string());
+        let result = self.invoke_blueprint_method(&constructor.function, call_args);
+        self.method_blueprint = previous_bp;
+        let (_returned, instance) = result?;
+        Ok(instance)
+    }
+
+    /// Runs a blueprint method. `values` must already include `this` as the first argument.
+    /// Returns `(return_value, mutated_this)`.
+    fn invoke_blueprint_method(
+        &mut self,
+        function: &FunctionObject,
+        values: Vec<Value>,
+    ) -> Result<(Value, Value)> {
+        let previous_locals = std::mem::take(&mut self.locals);
+        self.bind_arguments(&function.name, &function.params, values)?;
+
+        // `this` must be mutable so methods can assign to `this.field`.
+        if let Some(binding) = self.locals.get_mut("this") {
+            binding.mutable = true;
+        }
+
+        self.function_depth += 1;
+        let result = (|| {
+            let returned = match self.exec_block(&function.body)? {
+                Flow::None => Value::Null,
+                Flow::Return(value) => value,
+                Flow::Break => {
+                    return Err(VantaError::new("`break` outside of loop", 1, 1));
+                }
+                Flow::Continue => {
+                    return Err(VantaError::new("`continue` outside of loop", 1, 1));
+                }
+            };
+            let this_value = self
+                .locals
+                .get("this")
+                .map(|b| b.value.clone())
+                .ok_or_else(|| VantaError::new("missing `this` in blueprint method", 1, 1))?;
+
+            let returned = if let Some(expected) = &function.return_type {
+                let got = returned.type_name();
+                match self.coerce_to_type("return", expected, returned) {
+                    Ok(v) => v,
+                    Err(_) => {
+                        return Err(VantaError::new(
+                            format!(
+                                "return type mismatch for `{}`: expected `{}`, got `{got}`",
+                                function.name,
+                                format_type(expected),
+                            ),
+                            1,
+                            1,
+                        ));
+                    }
+                }
+            } else {
+                returned
+            };
+            Ok((returned, this_value))
+        })();
+        self.function_depth -= 1;
+        self.locals = previous_locals;
+        result
+    }
+
+    fn can_access_member(&self, owner_blueprint: &str, visibility: Visibility) -> bool {
+        match visibility {
+            Visibility::Public => true,
+            Visibility::Private => {
+                let Some(current) = self.method_blueprint.as_deref() else {
+                    return false;
+                };
+                if current == owner_blueprint {
+                    return true;
+                }
+                // Immediate child declared as `Parent:*` may access Parent's privates.
+                if let Some(bp) = self.blueprints.get(current) {
+                    if bp.parent.as_deref() == Some(owner_blueprint) && bp.inherit_private {
+                        return true;
+                    }
+                }
+                false
+            }
+        }
+    }
+
     fn coerce_to_type(&self, name: &str, expected: &TypeExpr, value: Value) -> Result<Value> {
+        let expected = self.resolve_type(expected)?;
+        self.coerce_to_resolved_type(name, &expected, value)
+    }
+
+    fn coerce_to_resolved_type(
+        &self,
+        name: &str,
+        expected: &TypeExpr,
+        value: Value,
+    ) -> Result<Value> {
+        // TS-like: unknown values may only flow into `unknown` or `any`.
+        if matches!(&value, Value::Unknown(_)) {
+            return match expected {
+                TypeExpr::Named(type_name) if type_name == "unknown" => Ok(value),
+                TypeExpr::Named(type_name) if type_name == "any" => Ok(value.unwrap_unknown()),
+                TypeExpr::Union(parts) => {
+                    let mut last_err = None;
+                    for part in parts {
+                        match self.coerce_to_resolved_type(name, part, value.clone()) {
+                            Ok(v) => return Ok(v),
+                            Err(err) => last_err = Some(err),
+                        }
+                    }
+                    Err(last_err.unwrap_or_else(|| {
+                        VantaError::new(
+                            format!(
+                                "type mismatch for `{name}`: expected `{}`, got `unknown`",
+                                format_type(expected)
+                            ),
+                            1,
+                            1,
+                        )
+                    }))
+                }
+                _ => Err(VantaError::new(
+                    format!(
+                        "type mismatch for `{name}`: expected `{}`, got `unknown`",
+                        format_type(expected)
+                    ),
+                    1,
+                    1,
+                )),
+            };
+        }
+
         match expected {
-            TypeExpr::Named(type_name) if type_name == "any" => Ok(value),
+            TypeExpr::Named(type_name) if type_name == "any" => Ok(value.unwrap_unknown()),
+            TypeExpr::Named(type_name) if type_name == "unknown" => Ok(value.wrap_unknown()),
             TypeExpr::Named(type_name) if self.interfaces.contains_key(type_name) => {
                 self.tag_object_as_interface(name, type_name, value)
+            }
+            TypeExpr::Named(type_name) if self.blueprints.contains_key(type_name) => {
+                match &value {
+                    Value::Object {
+                        blueprint_name: Some(bp),
+                        ..
+                    } if self.is_blueprint_subtype(bp, type_name) => Ok(value),
+                    other => Err(VantaError::new(
+                        format!(
+                            "type mismatch for `{name}`: expected `{type_name}`, got `{}`",
+                            other.type_name()
+                        ),
+                        1,
+                        1,
+                    )),
+                }
+            }
+            TypeExpr::Union(parts) => {
+                let mut last_err = None;
+                for part in parts {
+                    match self.coerce_to_resolved_type(name, part, value.clone()) {
+                        Ok(v) => return Ok(v),
+                        Err(err) => last_err = Some(err),
+                    }
+                }
+                Err(last_err.unwrap_or_else(|| {
+                    VantaError::new(
+                        format!(
+                            "type mismatch for `{name}`: expected `{}`, got `{}`",
+                            format_type(expected),
+                            value.type_name()
+                        ),
+                        1,
+                        1,
+                    )
+                }))
             }
             TypeExpr::Array(inner) => match value {
                 Value::Array(items) => {
@@ -1052,10 +1896,9 @@ impl<W: Write> Interpreter<W> {
                 )),
             },
             TypeExpr::Named(type_name)
-                if !matches!(
-                    type_name.as_str(),
-                    "string" | "int" | "float" | "number" | "bool" | "null" | "any" | "function"
-                ) && !self.interfaces.contains_key(type_name) =>
+                if !is_builtin_type_name(type_name)
+                    && !self.interfaces.contains_key(type_name)
+                    && !self.blueprints.contains_key(type_name) =>
             {
                 Err(VantaError::new(
                     format!("unknown type `{type_name}`"),
@@ -1064,7 +1907,7 @@ impl<W: Write> Interpreter<W> {
                 ))
             }
             _ => {
-                if self.type_matches(expected, &value) {
+                if self.type_matches_resolved(expected, &value) {
                     Ok(value)
                 } else {
                     Err(VantaError::new(
@@ -1139,21 +1982,48 @@ impl<W: Write> Interpreter<W> {
         Ok(Value::Object {
             fields: tagged,
             interface_name: Some(iface_name.to_string()),
+            blueprint_name: None,
         })
     }
 
     fn type_matches(&self, expected: &TypeExpr, value: &Value) -> bool {
+        match self.resolve_type(expected) {
+            Ok(resolved) => self.type_matches_resolved(&resolved, value),
+            Err(_) => false,
+        }
+    }
+
+    fn type_matches_resolved(&self, expected: &TypeExpr, value: &Value) -> bool {
+        if matches!(value, Value::Unknown(_)) {
+            return matches!(
+                expected,
+                TypeExpr::Named(name) if name == "any" || name == "unknown"
+            ) || matches!(expected, TypeExpr::Union(parts) if parts
+                .iter()
+                .any(|part| self.type_matches_resolved(part, value)));
+        }
+
         match (expected, value) {
-            (TypeExpr::Named(name), _) if name == "any" => true,
+            (TypeExpr::Named(name), _) if name == "any" || name == "unknown" => true,
             (TypeExpr::Named(name), Value::String(_)) if name == "string" => true,
             (TypeExpr::Named(name), Value::Number(_)) if name == "int" || name == "number" => true,
             (TypeExpr::Named(name), Value::Float(_)) if name == "float" || name == "number" => true,
             (TypeExpr::Named(name), Value::Bool(_)) if name == "bool" => true,
-            (TypeExpr::Named(name), Value::Null) if name == "null" => true,
+            (TypeExpr::Named(name), Value::Null) if name == "null" || name == "void" => true,
             (TypeExpr::Named(name), Value::Function(_)) if name == "function" => true,
             (TypeExpr::Named(name), value) if self.interfaces.contains_key(name) => {
                 self.object_matches_interface(name, value).is_ok()
             }
+            (
+                TypeExpr::Named(name),
+                Value::Object {
+                    blueprint_name: Some(bp),
+                    ..
+                },
+            ) if self.blueprints.contains_key(name) => self.is_blueprint_subtype(bp, name),
+            (TypeExpr::Union(parts), value) => parts
+                .iter()
+                .any(|part| self.type_matches_resolved(part, value)),
             (TypeExpr::Named(_), _) => false,
             (TypeExpr::Array(inner), Value::Array(items)) => {
                 items.iter().all(|item| self.type_matches(inner, item))
@@ -1175,6 +2045,16 @@ impl<W: Write> Interpreter<W> {
     }
 
     fn declare(&mut self, name: String, value: Value, mutable: bool) -> Result<()> {
+        self.declare_with_type(name, value, mutable, None)
+    }
+
+    fn declare_with_type(
+        &mut self,
+        name: String,
+        value: Value,
+        mutable: bool,
+        declared_type: Option<TypeExpr>,
+    ) -> Result<()> {
         if let Some(existing) = self.binding_in_current_scope(&name) {
             if !existing.mutable {
                 return Err(VantaError::new(
@@ -1185,7 +2065,11 @@ impl<W: Write> Interpreter<W> {
             }
         }
 
-        let binding = Binding { value, mutable };
+        let binding = Binding {
+            value,
+            mutable,
+            declared_type,
+        };
         if self.function_depth > 0 {
             self.locals.insert(name, binding);
         } else {
@@ -1195,28 +2079,49 @@ impl<W: Write> Interpreter<W> {
     }
 
     fn assign(&mut self, name: &str, value: Value) -> Result<()> {
+        let declared_type = if self.function_depth > 0 {
+            self.locals
+                .get(name)
+                .map(|b| (b.mutable, b.declared_type.clone()))
+                .or_else(|| {
+                    self.globals
+                        .get(name)
+                        .map(|b| (b.mutable, b.declared_type.clone()))
+                })
+        } else {
+            self.globals
+                .get(name)
+                .map(|b| (b.mutable, b.declared_type.clone()))
+        };
+
+        let Some((mutable, declared_type)) = declared_type else {
+            return Err(VantaError::new(
+                format!("undefined variable `{name}`"),
+                1,
+                1,
+            ));
+        };
+        if !mutable {
+            return Err(VantaError::new(
+                format!("cannot assign to const `{name}`"),
+                1,
+                1,
+            ));
+        }
+
+        let value = if let Some(expected) = &declared_type {
+            self.coerce_to_type(name, expected, value)?
+        } else {
+            value
+        };
+
         if self.function_depth > 0 {
             if let Some(binding) = self.locals.get_mut(name) {
-                if !binding.mutable {
-                    return Err(VantaError::new(
-                        format!("cannot assign to const `{name}`"),
-                        1,
-                        1,
-                    ));
-                }
                 binding.value = value;
                 return Ok(());
             }
         }
-
         if let Some(binding) = self.globals.get_mut(name) {
-            if !binding.mutable {
-                return Err(VantaError::new(
-                    format!("cannot assign to const `{name}`"),
-                    1,
-                    1,
-                ));
-            }
             binding.value = value;
             return Ok(());
         }
@@ -1274,7 +2179,7 @@ impl<W: Write> Interpreter<W> {
         let field = path.last().unwrap();
         let parent_path = &path[..path.len() - 1];
 
-        let (interface_name, declared_ty) = {
+        let (interface_name, blueprint_name, declared_ty, field_optional) = {
             let mut current = self.lookup(root).ok_or_else(|| {
                 VantaError::new(format!("undefined variable `{root}`"), 1, 1)
             })?;
@@ -1299,18 +2204,31 @@ impl<W: Write> Interpreter<W> {
                 }
             }
             match current {
-                Value::Object { interface_name, .. } => {
+                Value::Object {
+                    interface_name,
+                    blueprint_name,
+                    ..
+                } => {
                     let iface_name = interface_name.clone();
-                    let declared_ty = iface_name.as_ref().and_then(|name| {
-                        self.interfaces.get(name).and_then(|iface| {
-                            iface
-                                .fields
-                                .iter()
-                                .find(|(n, _)| n == field)
-                                .map(|(_, ty)| ty.clone())
-                        })
-                    });
-                    (iface_name, declared_ty)
+                    let bp_name = blueprint_name.clone();
+                    let (declared_ty, field_optional) = if let Some(name) = &bp_name {
+                        match self.find_field_def(name, field) {
+                            Some((_, def)) => (def.type_annotation, def.optional),
+                            None => (None, false),
+                        }
+                    } else {
+                        let declared_ty = iface_name.as_ref().and_then(|name| {
+                            self.interfaces.get(name).and_then(|iface| {
+                                iface
+                                    .fields
+                                    .iter()
+                                    .find(|(n, _)| n == field)
+                                    .map(|(_, ty)| ty.clone())
+                            })
+                        });
+                        (declared_ty, false)
+                    };
+                    (iface_name, bp_name, declared_ty, field_optional)
                 }
                 other => {
                     return Err(VantaError::new(
@@ -1322,9 +2240,17 @@ impl<W: Write> Interpreter<W> {
             }
         };
 
-        self.ensure_field_writable(interface_name.as_deref(), field)?;
+        if let Some(bp_name) = &blueprint_name {
+            self.ensure_blueprint_field_writable(bp_name, field)?;
+        } else {
+            self.ensure_field_writable(interface_name.as_deref(), field)?;
+        }
         let value = if let Some(ty) = declared_ty {
-            self.coerce_to_type(field, &ty, value)?
+            if field_optional && matches!(value, Value::Null) {
+                value
+            } else {
+                self.coerce_to_type(field, &ty, value)?
+            }
         } else {
             value
         };
@@ -1385,6 +2311,48 @@ impl<W: Write> Interpreter<W> {
         ))
     }
 
+    fn ensure_blueprint_field_writable(&self, blueprint_name: &str, field: &str) -> Result<()> {
+        let Some((owner, field_def)) = self.find_field_def(blueprint_name, field) else {
+            return Err(VantaError::new(
+                format!(
+                    "cannot set unknown field `{field}` on blueprint `{blueprint_name}`"
+                ),
+                1,
+                1,
+            ));
+        };
+        if !self.can_access_member(&owner, field_def.visibility) {
+            return Err(VantaError::new(
+                format!("field `{field}` is private"),
+                1,
+                1,
+            ));
+        }
+        Ok(())
+    }
+
+    fn write_back_receiver(&mut self, receiver: &Expr, value: Value) -> Result<()> {
+        match receiver {
+            Expr::Identifier(name) => {
+                if self.binding_mut(name).is_some() {
+                    self.assign(name, value)
+                } else {
+                    // Ephemeral receiver (e.g. `Counter(1).inc()`); drop mutations.
+                    Ok(())
+                }
+            }
+            Expr::Member { object, field } => {
+                let (root, path) = member_assign_path(object, field)?;
+                if self.binding_mut(&root).is_some() {
+                    self.assign_member_path(&root, &path, value)
+                } else {
+                    Ok(())
+                }
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn binding_mut(&mut self, name: &str) -> Option<&mut Binding> {
         if self.function_depth > 0 {
             if self.locals.contains_key(name) {
@@ -1416,18 +2384,22 @@ impl<W: Write> Interpreter<W> {
             Expr::Float(n) => Ok(Value::Float(*n)),
             Expr::Bool(b) => Ok(Value::Bool(*b)),
             Expr::Null => Ok(Value::Null),
-            Expr::UnaryNeg(inner) => match self.eval_expr(inner)? {
-                Value::Number(n) => Ok(Value::Number(-n)),
-                Value::Float(n) => Ok(Value::Float(-n)),
-                other => Err(VantaError::new(
-                    format!(
-                        "unary `-` requires `int` or `float`, got `{}`",
-                        other.type_name()
-                    ),
-                    1,
-                    1,
-                )),
-            },
+            Expr::UnaryNeg(inner) => {
+                let value = self.eval_expr(inner)?;
+                value.reject_unknown()?;
+                match value {
+                    Value::Number(n) => Ok(Value::Number(-n)),
+                    Value::Float(n) => Ok(Value::Float(-n)),
+                    other => Err(VantaError::new(
+                        format!(
+                            "unary `-` requires `int` or `float`, got `{}`",
+                            other.type_name()
+                        ),
+                        1,
+                        1,
+                    )),
+                }
+            }
             Expr::UnaryNot(inner) => {
                 let value = self.eval_expr(inner)?;
                 Ok(Value::Bool(!value.as_bool()?))
@@ -1474,6 +2446,7 @@ impl<W: Write> Interpreter<W> {
                 Ok(Value::Object {
                     fields: map,
                     interface_name: None,
+                    blueprint_name: None,
                 })
             }
             Expr::Index { object, index } => {
@@ -1523,11 +2496,67 @@ impl<W: Write> Interpreter<W> {
                 return_type: None,
                 body: body.clone(),
             }))),
+            Expr::SuperCall { method, args } => self.eval_super_call(method.as_deref(), args),
         }
+    }
+
+    fn eval_super_call(&mut self, method: Option<&str>, args: &[Expr]) -> Result<Value> {
+        let current = self.method_blueprint.clone().ok_or_else(|| {
+            VantaError::new("`super` is only valid inside a blueprint method", 1, 1)
+        })?;
+        let parent_name = self
+            .blueprints
+            .get(&current)
+            .and_then(|bp| bp.parent.clone())
+            .ok_or_else(|| {
+                VantaError::new(
+                    format!("blueprint `{current}` has no parent for `super`"),
+                    1,
+                    1,
+                )
+            })?;
+
+        let method_name = method.unwrap_or("constructor");
+        let (owner, method_def) = self
+            .find_method_def(&parent_name, method_name)
+            .ok_or_else(|| {
+                VantaError::new(
+                    format!("parent blueprint has no method `{method_name}`"),
+                    1,
+                    1,
+                )
+            })?;
+
+        if method_name != "constructor"
+            && !self.can_access_member(&owner, method_def.visibility)
+        {
+            return Err(VantaError::new(
+                format!("method `{method_name}` is private"),
+                1,
+                1,
+            ));
+        }
+
+        let mut values = Vec::with_capacity(args.len());
+        for arg in args {
+            values.push(self.eval_expr(arg)?);
+        }
+
+        let previous_bp = self.method_blueprint.replace(owner);
+        let invoke_result = self.invoke_blueprint_method(&method_def.function, values);
+        self.method_blueprint = previous_bp;
+        let (returned, mutated_this) = invoke_result?;
+
+        if let Some(binding) = self.locals.get_mut("this") {
+            binding.value = mutated_this;
+        }
+
+        Ok(returned)
     }
 
     fn eval_member(&mut self, object: &Expr, field: &str) -> Result<Value> {
         let object_val = self.eval_expr(object)?;
+        object_val.reject_unknown()?;
         match object_val {
             Value::Module(key) => {
                 let cache = self.modules.borrow();
@@ -1586,9 +2615,36 @@ impl<W: Write> Interpreter<W> {
                         VantaError::new(format!("exported name `{field}` not found"), 1, 1)
                     })
             }
-            Value::Object { fields, .. } => fields.get(field).cloned().ok_or_else(|| {
-                VantaError::new(format!("object has no field `{field}`"), 1, 1)
-            }),
+            Value::Object {
+                fields,
+                blueprint_name,
+                ..
+            } => {
+                if let Some(bp_name) = &blueprint_name {
+                    if let Some((owner, field_def)) = self.find_field_def(bp_name, field) {
+                        if !self.can_access_member(&owner, field_def.visibility) {
+                            return Err(VantaError::new(
+                                format!("field `{field}` is private"),
+                                1,
+                                1,
+                            ));
+                        }
+                        return fields.get(field).cloned().ok_or_else(|| {
+                            VantaError::new(format!("object has no field `{field}`"), 1, 1)
+                        });
+                    }
+                    if self.find_method_def(bp_name, field).is_some() {
+                        return Err(VantaError::new(
+                            format!("cannot read method `{field}` as a field"),
+                            1,
+                            1,
+                        ));
+                    }
+                }
+                fields.get(field).cloned().ok_or_else(|| {
+                    VantaError::new(format!("object has no field `{field}`"), 1, 1)
+                })
+            }
             other => Err(VantaError::new(
                 format!("cannot access member on `{}`", other.type_name()),
                 1,
@@ -1602,6 +2658,7 @@ impl<W: Write> Interpreter<W> {
             Expr::Identifier(name) => self.eval_named_call(name, args),
             Expr::Member { object, field } => {
                 let object_val = self.eval_expr(object)?;
+                object_val.reject_unknown()?;
                 match object_val {
                     Value::Module(key) => self.eval_module_call(&key, field, args),
                     Value::String(s) => {
@@ -1618,10 +2675,50 @@ impl<W: Write> Interpreter<W> {
                         }
                         crate::stdlib_array::call_array_method(&items, field, &values)
                     }
-                    Value::Object { fields, .. } => {
+                    Value::Object { .. } => {
+                        if let Value::Object {
+                            blueprint_name: Some(bp_name),
+                            ..
+                        } = &object_val
+                        {
+                            let bp_name = bp_name.clone();
+                            if field == "constructor" {
+                                return Err(VantaError::new(
+                                    "cannot call `constructor` as a method; use `BlueprintName(...)`",
+                                    1,
+                                    1,
+                                ));
+                            }
+                            if let Some((owner, method)) = self.find_method_def(&bp_name, field) {
+                                if !self.can_access_member(&owner, method.visibility) {
+                                    return Err(VantaError::new(
+                                        format!("method `{field}` is private"),
+                                        1,
+                                        1,
+                                    ));
+                                }
+                                let mut values = Vec::with_capacity(args.len() + 1);
+                                values.push(object_val);
+                                for arg in args {
+                                    values.push(self.eval_expr(arg)?);
+                                }
+                                // Run as the declaring blueprint so its privates are visible.
+                                let previous_bp = self.method_blueprint.replace(owner);
+                                let invoke_result =
+                                    self.invoke_blueprint_method(&method.function, values);
+                                self.method_blueprint = previous_bp;
+                                let (returned, mutated_this) = invoke_result?;
+                                self.write_back_receiver(object, mutated_this)?;
+                                return Ok(returned);
+                            }
+                        }
+
+                        let Value::Object { fields, .. } = object_val else {
+                            unreachable!();
+                        };
                         let Some(Value::Function(function)) = fields.get(field) else {
                             return Err(VantaError::new(
-                                format!("cannot call member on `object`"),
+                                format!("cannot call member `{field}` on `object`"),
                                 1,
                                 1,
                             ));
@@ -1642,6 +2739,7 @@ impl<W: Write> Interpreter<W> {
             }
             other => {
                 let callee_val = self.eval_expr(other)?;
+                callee_val.reject_unknown()?;
                 match callee_val {
                     Value::Function(function) => {
                         let mut values = Vec::with_capacity(args.len());
@@ -1837,6 +2935,10 @@ impl<W: Write> Interpreter<W> {
 
         if let Some(result) = self.eval_builtin(callee, &values)? {
             return Ok(result);
+        }
+
+        if self.blueprints.contains_key(callee) {
+            return self.construct_blueprint(callee, values);
         }
 
         if let Some(value) = self.lookup(callee) {
@@ -2083,6 +3185,10 @@ impl<W: Write> Interpreter<W> {
                     Binding {
                         value: Value::Array(rest),
                         mutable: true,
+                        declared_type: param
+                            .type_annotation
+                            .as_ref()
+                            .map(|inner| TypeExpr::Array(Box::new(inner.clone()))),
                     },
                 );
                 break;
@@ -2111,6 +3217,7 @@ impl<W: Write> Interpreter<W> {
                 Binding {
                     value,
                     mutable: true,
+                    declared_type: param.type_annotation.clone(),
                 },
             );
         }
@@ -2280,6 +3387,9 @@ impl<W: Write> Interpreter<W> {
             globals: HashMap::new(),
             locals: HashMap::new(),
             interfaces: HashMap::new(),
+            blueprints: HashMap::new(),
+            type_aliases: HashMap::new(),
+            method_blueprint: None,
             rng: Rc::clone(&self.rng),
             function_depth: 0,
             loop_depth: 0,
@@ -2564,7 +3674,7 @@ fn builtin_float(values: &[Value]) -> Result<Value> {
 
 fn builtin_type(values: &[Value]) -> Result<Value> {
     expect_arity("type", values, 1, 1)?;
-    Ok(Value::String(values[0].type_name()))
+    Ok(Value::String(values[0].runtime_type_name()))
 }
 
 fn member_assign_path(object: &Expr, field: &str) -> Result<(String, Vec<String>)> {
@@ -2595,6 +3705,8 @@ fn member_assign_path(object: &Expr, field: &str) -> Result<(String, Vec<String>
 }
 
 fn index_value(object: &Value, index: &Value) -> Result<Value> {
+    object.reject_unknown()?;
+    index.reject_unknown()?;
     let Value::Number(i) = index else {
         return Err(VantaError::new(
             format!("index must be `int`, got `{}`", index.type_name()),
@@ -2636,12 +3748,18 @@ fn index_value(object: &Value, index: &Value) -> Result<Value> {
 fn eval_binary(op: BinaryOp, left: &Value, right: &Value) -> Result<Value> {
     match op {
         BinaryOp::And | BinaryOp::Or => unreachable!("logical ops are short-circuited in eval_expr"),
-        BinaryOp::EqualEqual => Ok(Value::Bool(values_equal(left, right))),
-        BinaryOp::BangEqual => Ok(Value::Bool(!values_equal(left, right))),
+        BinaryOp::EqualEqual => {
+            Ok(Value::Bool(values_equal(left.peel_unknown(), right.peel_unknown())))
+        }
+        BinaryOp::BangEqual => {
+            Ok(Value::Bool(!values_equal(left.peel_unknown(), right.peel_unknown())))
+        }
         BinaryOp::Greater
         | BinaryOp::GreaterEqual
         | BinaryOp::Less
         | BinaryOp::LessEqual => {
+            left.reject_unknown()?;
+            right.reject_unknown()?;
             let (l, r) = expect_numeric_f64(op, left, right)?;
             let result = match op {
                 BinaryOp::Greater => l > r,
@@ -2652,6 +3770,16 @@ fn eval_binary(op: BinaryOp, left: &Value, right: &Value) -> Result<Value> {
             };
             Ok(Value::Bool(result))
         }
+        BinaryOp::Add
+        | BinaryOp::Sub
+        | BinaryOp::Mul
+        | BinaryOp::Div
+        | BinaryOp::FloorDiv
+        | BinaryOp::Mod
+        | BinaryOp::Pow => {
+            left.reject_unknown()?;
+            right.reject_unknown()?;
+            match op {
         BinaryOp::Add => match (left, right) {
             (Value::Number(l), Value::Number(r)) => Ok(Value::Number(l + r)),
             (Value::String(l), Value::String(r)) => Ok(Value::String(format!("{l}{r}"))),
@@ -2723,6 +3851,9 @@ fn eval_binary(op: BinaryOp, left: &Value, right: &Value) -> Result<Value> {
             }
             _ => Err(numeric_op_error(op, left, right)),
         },
+            _ => unreachable!("non-arithmetic op in arithmetic arm"),
+            }
+        }
     }
 }
 
@@ -2880,6 +4011,11 @@ fn format_type(ty: &TypeExpr) -> String {
             let inner = parts.iter().map(format_type).collect::<Vec<_>>().join(", ");
             format!("({inner})")
         }
+        TypeExpr::Union(parts) => parts
+            .iter()
+            .map(format_type)
+            .collect::<Vec<_>>()
+            .join(" | "),
     }
 }
 
@@ -3656,7 +4792,7 @@ print(range(2))
             &dir,
             "lib.vnt",
             r#"
-func private() {
+func hidden() {
   return 1
 }
 "#,
@@ -3665,7 +4801,7 @@ func private() {
             &dir,
             "missing.vnt",
             r#"
-import private from "lib" as p
+import hidden from "lib" as p
 print(p())
 "#,
         );
@@ -3794,6 +4930,156 @@ print(o.a)
 print(o.b)
 "#;
         assert_eq!(run(source), "1\n2\n");
+    }
+
+    #[test]
+    fn blueprint_construct_method_and_type() {
+        let source = r#"
+blueprint Counter {
+  private var value: int = 0
+
+  public func constructor(this, start: int) {
+    this.value = start
+  }
+
+  public func inc(this) {
+    this.value += 1
+  }
+
+  public func get(this) -> int {
+    return this.value
+  }
+}
+
+var c: Counter = Counter(10)
+c.inc()
+print(c.get())
+print(type(c))
+"#;
+        assert_eq!(run(source), "11\nCounter\n");
+    }
+
+    #[test]
+    fn blueprint_private_field_denied_outside() {
+        let source = r#"
+blueprint Box {
+  private var n: int = 0
+  public func constructor(this) {}
+}
+var b = Box()
+print(b.n)
+"#;
+        assert!(run_err(source).contains("field `n` is private"));
+    }
+
+    #[test]
+    fn blueprint_inheritance_super_and_open_private() {
+        let source = r#"
+blueprint ParentCounter {
+  private var value: int = 0
+  public func constructor(this, start: int) {
+    this.value = start
+  }
+  public func get(this) -> int {
+    return this.value
+  }
+}
+
+blueprint Counter(ParentCounter:*) {
+  public func constructor(this, start: int) {
+    super(this, start)
+  }
+  public func inc(this) {
+    this.value += 1
+  }
+}
+
+var c: ParentCounter = Counter(10)
+c.inc()
+print(c.get())
+print(type(c))
+"#;
+        assert_eq!(run(source), "11\nCounter\n");
+    }
+
+    #[test]
+    fn blueprint_inheritance_private_denied_without_star() {
+        let source = r#"
+blueprint Parent {
+  private var value: int = 0
+  public func constructor(this) {}
+}
+
+blueprint Child(Parent) {
+  public func constructor(this) {
+    super(this)
+  }
+  public func bump(this) {
+    this.value += 1
+  }
+}
+
+var c = Child()
+c.bump()
+"#;
+        assert!(run_err(source).contains("field `value` is private"));
+    }
+
+    #[test]
+    fn blueprint_unknown_parent_errors() {
+        let source = r#"
+blueprint Child(Missing) {
+  public func constructor(this) {}
+}
+"#;
+        assert!(run_err(source).contains("unknown parent blueprint `Missing`"));
+    }
+
+    #[test]
+    fn data_blueprint_construct_optional_and_inherit() {
+        let source = r#"
+data blueprint Point(x: int*, y: int*)
+data blueprint NamedPoint(z: int*, label?: string*)[Point:*]
+
+var p = NamedPoint(1, 2, 3, "hi")
+print(p.x)
+print(p.z)
+print(p.label)
+
+var q = NamedPoint(10, 20, 30)
+print(q.label)
+print(type(q))
+"#;
+        assert_eq!(run(source), "1\n3\nhi\nnull\nNamedPoint\n");
+    }
+
+    #[test]
+    fn data_blueprint_cannot_extend_normal() {
+        let source = r#"
+blueprint Normal {
+  public func constructor(this) {}
+}
+data blueprint Child(x: int*)[Normal]
+"#;
+        assert!(run_err(source).contains("only inherit from a data blueprint"));
+    }
+
+    #[test]
+    fn normal_blueprint_can_extend_data() {
+        let source = r#"
+data blueprint Point(x: int*, y: int*)
+blueprint Dot(Point:*) {
+  public func constructor(this, x: int, y: int) {
+    super(this, x, y)
+  }
+  public func sum(this) -> int {
+    return this.x + this.y
+  }
+}
+var d = Dot(3, 4)
+print(d.sum())
+"#;
+        assert_eq!(run(source), "7\n");
     }
 
     #[test]
@@ -4364,24 +5650,24 @@ print(fs.list("file.txt"))
     fn json_stdlib_module() {
         let source = r#"
 import json from "json"
-var data = json.parse("{\"name\": \"Ada\", \"n\": 1, \"ok\": true, \"xs\": [1, 2]}")
-print(data.name)
-print(data.n)
-print(json.is_object(data))
-print(json.is_array(data.xs))
-print(json.is_number(data.n))
-print(json.is_bool(data.ok))
-print(json.is_string(data.name))
-print(json.is_null(json.get(data, "missing")))
-print(json.keys(data))
-print(json.has(data, "name"))
-print(json.get(data, "missing", "fallback"))
-var updated = json.set(data, "n", 9)
+var payload = json.parse("{\"name\": \"Ada\", \"n\": 1, \"ok\": true, \"xs\": [1, 2]}")
+print(payload.name)
+print(payload.n)
+print(json.is_object(payload))
+print(json.is_array(payload.xs))
+print(json.is_number(payload.n))
+print(json.is_bool(payload.ok))
+print(json.is_string(payload.name))
+print(json.is_null(json.get(payload, "missing")))
+print(json.keys(payload))
+print(json.has(payload, "name"))
+print(json.get(payload, "missing", "fallback"))
+var updated = json.set(payload, "n", 9)
 print(updated.n)
 print(json.stringify({a: 1, b: [True, null]}))
 print(json.valid("{"))
 print(json.valid("[]"))
-var cloned = json.clone(data)
+var cloned = json.clone(payload)
 print(cloned.name)
 "#;
         assert_eq!(
@@ -4492,5 +5778,106 @@ print(xs)
         assert!(run_err(r#"print([1].append())"#).contains("expected 1 argument"));
         assert!(run_err(r#"print([True, 1].sort())"#).contains("requires int, float, or string"));
         assert!(run_err(r#"print([1, "a"].sort())"#).contains("cannot mix"));
+    }
+
+    #[test]
+    fn union_type_accepts_matching_arms() {
+        let source = r#"
+type Id = string | number | null
+var a: Id = "hi"
+var b: Id = 3
+var c: Id = null
+print(a)
+print(b)
+print(c)
+"#;
+        assert_eq!(run(source), "hi\n3\nnull\n");
+        assert!(run_err(
+            r#"
+type Id = string | int
+var x: Id = True
+"#
+        )
+        .contains("type mismatch"));
+    }
+
+    #[test]
+    fn type_alias_cycle_errors() {
+        assert!(run_err(
+            r#"
+type A = A
+"#
+        )
+        .contains("cyclic type alias"));
+    }
+
+    #[test]
+    fn void_return_ok_and_value_fails() {
+        assert_eq!(
+            run(
+                r#"
+func noop() -> void {
+  return
+}
+print(noop())
+"#
+            ),
+            "null\n"
+        );
+        assert!(run_err(
+            r#"
+func bad() -> void {
+  return 1
+}
+bad()
+"#
+        )
+        .contains("return type mismatch"));
+    }
+
+    #[test]
+    fn unknown_requires_any_escape() {
+        let source = r#"
+var u: unknown = 10
+print(type(u))
+var a: any = u
+print(a + 1)
+"#;
+        assert_eq!(run(source), "int\n11\n");
+        assert!(run_err(
+            r#"
+var u: unknown = 10
+var n: int = u
+"#
+        )
+        .contains("got `unknown`"));
+        assert!(run_err(
+            r#"
+var u: unknown = 10
+print(u + 1)
+"#
+        )
+        .contains("cannot use value of type `unknown`"));
+    }
+
+    #[test]
+    fn typed_reassign_rechecks_annotation() {
+        assert!(run_err(
+            r#"
+var x: int = 1
+x = "nope"
+"#
+        )
+        .contains("type mismatch"));
+        assert_eq!(
+            run(
+                r#"
+var x: unknown = 1
+x = "ok"
+print(type(x))
+"#
+            ),
+            "string\n"
+        );
     }
 }

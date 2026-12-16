@@ -14,6 +14,7 @@
     { "include": "#types" },
     { "include": "#variable-definition" },
     { "include": "#function-definition" },
+    { "include": "#blueprint-definition" },
     { "include": "#for-loop" },
     { "include": "#while-loop" },
     { "include": "#function-call" },
@@ -150,7 +151,7 @@
         },
         {
           "name": "keyword.control.vantascript",
-          "match": "\\b(for|in|while|iterate|if|elif|else|match|case|default|try|catch|throw|break|continue|return|import|export|from|as|builtin|interface|free|read)\\b"
+          "match": "\\b(for|in|while|iterate|if|elif|else|match|case|default|try|catch|throw|break|continue|return|import|export|from|as|builtin|interface|free|blueprint|data|public|private|super|read)\\b"
         },
         {
           "name": "keyword.operator.logical.vantascript",
@@ -189,6 +190,13 @@
       "captures": {
         "1": { "name": "storage.type.vantascript" },
         "2": { "name": "entity.name.function.vantascript" }
+      }
+    },
+    "blueprint-definition": {
+      "match": "\\b(blueprint)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.control.vantascript" },
+        "2": { "name": "entity.name.type.vantascript" }
       }
     },
     "for-loop": {

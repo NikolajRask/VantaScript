@@ -1,6 +1,7 @@
 use crate::ast::{
-    AssignOp, AssignTarget, BinaryOp, CasePattern, ExportStarKind, Expr, ImportKind, MatchArm,
-    Param, Program, Stmt, TryCatch, TypeExpr,
+    AssignOp, AssignTarget, BinaryOp, BlueprintField, BlueprintMethod, BlueprintParent, CasePattern,
+    DataBlueprintField, ExportStarKind, Expr, ImportKind, MatchArm, Param, Program, Span, Stmt,
+    TryCatch, TypeExpr, Visibility,
 };
 use crate::error::{Result, VantaError};
 use crate::token::{Token, TokenKind};
@@ -43,6 +44,12 @@ impl Parser {
         if self.check(&TokenKind::Interface) {
             return self.parse_interface();
         }
+        if self.check(&TokenKind::Data) {
+            return self.parse_data_blueprint();
+        }
+        if self.check(&TokenKind::Blueprint) {
+            return self.parse_blueprint();
+        }
         if self.check(&TokenKind::Func) {
             return self.parse_func(false);
         }
@@ -81,6 +88,9 @@ impl Parser {
         if self.is_assignment_start() {
             return self.parse_assign();
         }
+        if self.is_type_alias_start() {
+            return self.parse_type_alias();
+        }
         if self.is_read_statement_start() {
             return self.parse_read();
         }
@@ -88,9 +98,34 @@ impl Parser {
         Ok(Stmt::Expr(expr))
     }
 
+    fn is_type_alias_start(&self) -> bool {
+        matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "type")
+            && matches!(self.peek_at(1).kind, TokenKind::Identifier(_))
+            && matches!(self.peek_at(2).kind, TokenKind::Equal)
+    }
+
     fn is_read_statement_start(&self) -> bool {
         matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "read")
             && matches!(self.peek_at(1).kind, TokenKind::String(_))
+    }
+
+    fn parse_type_alias(&mut self) -> Result<Stmt> {
+        // Contextual `type` keyword (Identifier), so `type()` builtin still works.
+        self.advance();
+        let name_tok = self.peek().clone();
+        let TokenKind::Identifier(name) = &name_tok.kind else {
+            return Err(VantaError::new(
+                "expected type alias name",
+                name_tok.line,
+                name_tok.column,
+            ));
+        };
+        let name = name.clone();
+        self.advance();
+        self.expect(&TokenKind::Equal)?;
+        self.skip_newlines();
+        let ty = self.parse_type()?;
+        Ok(Stmt::TypeAlias { name, ty })
     }
 
     fn parse_read(&mut self) -> Result<Stmt> {
@@ -350,33 +385,33 @@ impl Parser {
         self.skip_newlines();
 
         let initializer = self.parse_expression()?;
+        let span = Span::from_token_len(name_tok.line, name_tok.column, name.len());
         Ok(Stmt::Var {
             name,
             mutable,
             type_annotation,
             initializer,
             exported,
+            span,
         })
     }
 
     fn parse_type(&mut self) -> Result<TypeExpr> {
-        let ty = if self.check(&TokenKind::LeftParen) {
-            self.parse_tuple_type()?
-        } else {
-            let type_tok = self.peek().clone();
-            let TokenKind::Identifier(type_name) = &type_tok.kind else {
-                return Err(VantaError::new(
-                    "expected type name",
-                    type_tok.line,
-                    type_tok.column,
-                ));
-            };
-            let named = TypeExpr::Named(type_name.clone());
+        let ty = self.parse_type_postfix()?;
+        if !self.check(&TokenKind::Pipe) {
+            return Ok(ty);
+        }
+        let mut parts = vec![ty];
+        while self.check(&TokenKind::Pipe) {
             self.advance();
-            named
-        };
+            self.skip_newlines();
+            parts.push(self.parse_type_postfix()?);
+        }
+        Ok(TypeExpr::Union(parts))
+    }
 
-        let mut ty = ty;
+    fn parse_type_postfix(&mut self) -> Result<TypeExpr> {
+        let mut ty = self.parse_type_primary()?;
         while self.check(&TokenKind::LeftBracket) {
             self.advance();
             self.expect(&TokenKind::RightBracket)?;
@@ -385,23 +420,56 @@ impl Parser {
         Ok(ty)
     }
 
-    fn parse_tuple_type(&mut self) -> Result<TypeExpr> {
+    fn parse_type_primary(&mut self) -> Result<TypeExpr> {
+        if self.check(&TokenKind::LeftParen) {
+            return self.parse_paren_or_tuple_type();
+        }
+        let type_tok = self.peek().clone();
+        let type_name = match &type_tok.kind {
+            TokenKind::Identifier(name) => name.clone(),
+            // `null` is a keyword literal, but also a valid type name.
+            TokenKind::Null => "null".to_string(),
+            _ => {
+                return Err(VantaError::new(
+                    "expected type name",
+                    type_tok.line,
+                    type_tok.column,
+                ));
+            }
+        };
+        self.advance();
+        Ok(TypeExpr::Named(type_name))
+    }
+
+    fn parse_paren_or_tuple_type(&mut self) -> Result<TypeExpr> {
         self.expect(&TokenKind::LeftParen)?;
-        let mut parts = Vec::new();
-        if !self.check(&TokenKind::RightParen) {
-            loop {
+        self.skip_newlines();
+
+        if self.check(&TokenKind::RightParen) {
+            self.advance();
+            return Ok(TypeExpr::Tuple(vec![]));
+        }
+
+        let first = self.parse_type()?;
+        self.skip_newlines();
+
+        if self.check(&TokenKind::Comma) {
+            let mut parts = vec![first];
+            while self.check(&TokenKind::Comma) {
+                self.advance();
                 self.skip_newlines();
+                if self.check(&TokenKind::RightParen) {
+                    break;
+                }
                 parts.push(self.parse_type()?);
                 self.skip_newlines();
-                if self.check(&TokenKind::Comma) {
-                    self.advance();
-                    continue;
-                }
-                break;
             }
+            self.expect(&TokenKind::RightParen)?;
+            return Ok(TypeExpr::Tuple(parts));
         }
+
         self.expect(&TokenKind::RightParen)?;
-        Ok(TypeExpr::Tuple(parts))
+        Ok(first)
     }
 
     fn parse_for(&mut self) -> Result<Stmt> {
@@ -994,6 +1062,7 @@ impl Parser {
         let TokenKind::Identifier(root) = name_tok.kind else {
             unreachable!("assignment start requires identifier");
         };
+        let span = Span::from_token_len(name_tok.line, name_tok.column, root.len().max(1));
 
         let mut object = Expr::Identifier(root.clone());
         let mut field: Option<String> = None;
@@ -1040,7 +1109,12 @@ impl Parser {
         self.advance();
         self.skip_newlines();
         let value = self.parse_expression()?;
-        Ok(Stmt::Assign { target, op, value })
+        Ok(Stmt::Assign {
+            target,
+            op,
+            value,
+            span,
+        })
     }
 
     fn parse_interface(&mut self) -> Result<Stmt> {
@@ -1129,6 +1203,464 @@ impl Parser {
         Ok(Stmt::Interface { name, free, fields })
     }
 
+    fn parse_data_blueprint(&mut self) -> Result<Stmt> {
+        let data_tok = self.advance().clone();
+        self.skip_newlines();
+        self.expect(&TokenKind::Blueprint).map_err(|_| {
+            VantaError::new(
+                "expected `blueprint` after `data`",
+                data_tok.line,
+                data_tok.column,
+            )
+        })?;
+        self.skip_newlines();
+
+        let name_tok = self.peek().clone();
+        let TokenKind::Identifier(name) = &name_tok.kind else {
+            return Err(VantaError::new(
+                "expected data blueprint name",
+                name_tok.line,
+                name_tok.column,
+            ));
+        };
+        let name = name.clone();
+        self.advance();
+        self.skip_newlines();
+
+        self.expect(&TokenKind::LeftParen).map_err(|_| {
+            VantaError::new(
+                "expected `(` after data blueprint name",
+                name_tok.line,
+                name_tok.column,
+            )
+        })?;
+
+        let mut fields = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut seen_optional = false;
+        if !self.check(&TokenKind::RightParen) {
+            loop {
+                self.skip_newlines();
+                let field = self.parse_data_blueprint_field()?;
+                if !seen.insert(field.name.clone()) {
+                    return Err(VantaError::new(
+                        format!("duplicate data blueprint field `{}`", field.name),
+                        name_tok.line,
+                        name_tok.column,
+                    ));
+                }
+                if field.optional {
+                    seen_optional = true;
+                } else if seen_optional {
+                    return Err(VantaError::new(
+                        "required data field cannot follow an optional field",
+                        name_tok.line,
+                        name_tok.column,
+                    ));
+                }
+                fields.push(field);
+                self.skip_newlines();
+                if self.check(&TokenKind::Comma) {
+                    self.advance();
+                    continue;
+                }
+                break;
+            }
+        }
+        self.expect(&TokenKind::RightParen)?;
+        self.skip_newlines();
+
+        let parent = if self.check(&TokenKind::LeftBracket) {
+            self.advance();
+            self.skip_newlines();
+            let parent_tok = self.peek().clone();
+            let TokenKind::Identifier(parent_name) = &parent_tok.kind else {
+                return Err(VantaError::new(
+                    "expected parent data blueprint name after `[`",
+                    parent_tok.line,
+                    parent_tok.column,
+                ));
+            };
+            let parent_name = parent_name.clone();
+            self.advance();
+            self.skip_newlines();
+
+            let inherit_private = if self.check(&TokenKind::Colon) {
+                self.advance();
+                self.skip_newlines();
+                self.expect(&TokenKind::Star).map_err(|_| {
+                    VantaError::new(
+                        "expected `*` after `:` in data blueprint parent (use `Parent:*`)",
+                        parent_tok.line,
+                        parent_tok.column,
+                    )
+                })?;
+                self.skip_newlines();
+                true
+            } else {
+                false
+            };
+
+            self.expect(&TokenKind::RightBracket).map_err(|_| {
+                VantaError::new(
+                    "expected `]` after parent data blueprint",
+                    parent_tok.line,
+                    parent_tok.column,
+                )
+            })?;
+            Some(BlueprintParent {
+                name: parent_name,
+                inherit_private,
+            })
+        } else {
+            None
+        };
+
+        if self.check(&TokenKind::LeftBrace) {
+            return Err(VantaError::new(
+                "data blueprints cannot have a body; use a normal `blueprint` for methods",
+                data_tok.line,
+                data_tok.column,
+            ));
+        }
+
+        Ok(Stmt::DataBlueprint {
+            name,
+            parent,
+            fields,
+        })
+    }
+
+    fn parse_data_blueprint_field(&mut self) -> Result<DataBlueprintField> {
+        let name_tok = self.peek().clone();
+        let TokenKind::Identifier(name) = &name_tok.kind else {
+            return Err(VantaError::new(
+                "expected field name in data blueprint",
+                name_tok.line,
+                name_tok.column,
+            ));
+        };
+        let name = name.clone();
+        self.advance();
+
+        let optional = if self.check(&TokenKind::Question) {
+            self.advance();
+            true
+        } else {
+            false
+        };
+
+        self.expect(&TokenKind::Colon).map_err(|_| {
+            VantaError::new(
+                format!("expected `:` after data field `{name}`"),
+                name_tok.line,
+                name_tok.column,
+            )
+        })?;
+        self.skip_newlines();
+        let type_annotation = self.parse_type()?;
+        self.skip_newlines();
+
+        let public = if self.check(&TokenKind::Star) {
+            self.advance();
+            true
+        } else {
+            false
+        };
+
+        Ok(DataBlueprintField {
+            name,
+            optional,
+            public,
+            type_annotation,
+        })
+    }
+
+    fn parse_blueprint(&mut self) -> Result<Stmt> {
+        let bp_tok = self.advance().clone();
+        self.skip_newlines();
+
+        let name_tok = self.peek().clone();
+        let TokenKind::Identifier(name) = &name_tok.kind else {
+            return Err(VantaError::new(
+                "expected blueprint name after `blueprint`",
+                name_tok.line,
+                name_tok.column,
+            ));
+        };
+        let name = name.clone();
+        self.advance();
+        self.skip_newlines();
+
+        let parent = if self.check(&TokenKind::LeftParen) {
+            self.advance();
+            self.skip_newlines();
+            let parent_tok = self.peek().clone();
+            let TokenKind::Identifier(parent_name) = &parent_tok.kind else {
+                return Err(VantaError::new(
+                    "expected parent blueprint name after `(`",
+                    parent_tok.line,
+                    parent_tok.column,
+                ));
+            };
+            let parent_name = parent_name.clone();
+            self.advance();
+            self.skip_newlines();
+
+            let inherit_private = if self.check(&TokenKind::Colon) {
+                self.advance();
+                self.skip_newlines();
+                self.expect(&TokenKind::Star).map_err(|_| {
+                    VantaError::new(
+                        "expected `*` after `:` in blueprint parent (use `Parent:*`)",
+                        parent_tok.line,
+                        parent_tok.column,
+                    )
+                })?;
+                self.skip_newlines();
+                true
+            } else {
+                false
+            };
+
+            self.expect(&TokenKind::RightParen).map_err(|_| {
+                VantaError::new(
+                    "expected `)` after parent blueprint",
+                    parent_tok.line,
+                    parent_tok.column,
+                )
+            })?;
+            self.skip_newlines();
+            Some(BlueprintParent {
+                name: parent_name,
+                inherit_private,
+            })
+        } else {
+            None
+        };
+
+        self.expect(&TokenKind::LeftBrace).map_err(|_| {
+            VantaError::new(
+                "expected `{` to start blueprint body",
+                bp_tok.line,
+                bp_tok.column,
+            )
+        })?;
+
+        let mut fields = Vec::new();
+        let mut methods = Vec::new();
+        let mut seen_fields = std::collections::HashSet::new();
+        let mut seen_methods = std::collections::HashSet::new();
+        let mut has_constructor = false;
+
+        loop {
+            self.skip_newlines();
+            if self.check(&TokenKind::RightBrace) || self.is_at_end() {
+                break;
+            }
+
+            let visibility = self.parse_visibility()?;
+            self.skip_newlines();
+
+            if self.check(&TokenKind::Var) {
+                self.advance();
+                self.skip_newlines();
+                let field_tok = self.peek().clone();
+                let TokenKind::Identifier(field_name) = &field_tok.kind else {
+                    return Err(VantaError::new(
+                        "expected field name after `var` in blueprint",
+                        field_tok.line,
+                        field_tok.column,
+                    ));
+                };
+                let field_name = field_name.clone();
+                if seen_fields.contains(&field_name) || seen_methods.contains(&field_name) {
+                    return Err(VantaError::new(
+                        format!("duplicate blueprint member `{field_name}`"),
+                        field_tok.line,
+                        field_tok.column,
+                    ));
+                }
+                seen_fields.insert(field_name.clone());
+                self.advance();
+                self.skip_newlines();
+
+                let mut type_annotation = None;
+                if self.check(&TokenKind::Colon) {
+                    self.advance();
+                    self.skip_newlines();
+                    type_annotation = Some(self.parse_type()?);
+                    self.skip_newlines();
+                }
+
+                self.expect(&TokenKind::Equal).map_err(|_| {
+                    VantaError::new(
+                        format!("expected `=` after blueprint field `{field_name}`"),
+                        field_tok.line,
+                        field_tok.column,
+                    )
+                })?;
+                self.skip_newlines();
+                let initializer = self.parse_expression()?;
+                self.skip_newlines();
+                if self.check(&TokenKind::Semicolon) {
+                    self.advance();
+                }
+
+                fields.push(BlueprintField {
+                    visibility,
+                    name: field_name,
+                    type_annotation,
+                    initializer,
+                });
+                continue;
+            }
+
+            if self.check(&TokenKind::Func) {
+                let func_tok = self.advance().clone();
+                self.skip_newlines();
+                let method_tok = self.peek().clone();
+                let TokenKind::Identifier(method_name) = &method_tok.kind else {
+                    return Err(VantaError::new(
+                        "expected method name after `func` in blueprint",
+                        method_tok.line,
+                        method_tok.column,
+                    ));
+                };
+                let method_name = method_name.clone();
+                if seen_fields.contains(&method_name) || seen_methods.contains(&method_name) {
+                    return Err(VantaError::new(
+                        format!("duplicate blueprint member `{method_name}`"),
+                        method_tok.line,
+                        method_tok.column,
+                    ));
+                }
+                if method_name == "constructor" {
+                    if has_constructor {
+                        return Err(VantaError::new(
+                            "blueprint may only declare one `constructor`",
+                            method_tok.line,
+                            method_tok.column,
+                        ));
+                    }
+                    has_constructor = true;
+                }
+                seen_methods.insert(method_name.clone());
+                self.advance();
+
+                self.expect(&TokenKind::LeftParen)?;
+                let params = self.parse_params()?;
+                self.expect(&TokenKind::RightParen)?;
+                self.skip_newlines();
+
+                if params
+                    .first()
+                    .map(|p| p.name.as_str() != "this")
+                    .unwrap_or(true)
+                {
+                    return Err(VantaError::new(
+                        format!(
+                            "blueprint method `{method_name}` must take `this` as its first parameter"
+                        ),
+                        method_tok.line,
+                        method_tok.column,
+                    ));
+                }
+
+                let mut return_type = None;
+                if self.check(&TokenKind::Arrow) {
+                    self.advance();
+                    self.skip_newlines();
+                    return_type = Some(self.parse_type()?);
+                    self.skip_newlines();
+                }
+
+                self.expect(&TokenKind::LeftBrace).map_err(|_| {
+                    VantaError::new(
+                        "expected `{` to start method body",
+                        func_tok.line,
+                        func_tok.column,
+                    )
+                })?;
+
+                let mut body = Vec::new();
+                loop {
+                    self.skip_newlines();
+                    if self.check(&TokenKind::RightBrace) || self.is_at_end() {
+                        break;
+                    }
+                    body.push(self.parse_statement()?);
+                }
+
+                self.expect(&TokenKind::RightBrace).map_err(|_| {
+                    VantaError::new(
+                        "expected `}` to close method body",
+                        func_tok.line,
+                        func_tok.column,
+                    )
+                })?;
+
+                methods.push(BlueprintMethod {
+                    visibility,
+                    name: method_name,
+                    params,
+                    return_type,
+                    body,
+                });
+                continue;
+            }
+
+            let bad = self.peek().clone();
+            return Err(VantaError::new(
+                "expected `var` or `func` after visibility in blueprint body",
+                bad.line,
+                bad.column,
+            ));
+        }
+
+        self.expect(&TokenKind::RightBrace).map_err(|_| {
+            VantaError::new(
+                "expected `}` to close blueprint body",
+                bp_tok.line,
+                bp_tok.column,
+            )
+        })?;
+
+        if !has_constructor {
+            return Err(VantaError::new(
+                format!("blueprint `{name}` must declare a `constructor` method"),
+                bp_tok.line,
+                bp_tok.column,
+            ));
+        }
+
+        Ok(Stmt::Blueprint {
+            name,
+            parent,
+            fields,
+            methods,
+        })
+    }
+
+    fn parse_visibility(&mut self) -> Result<Visibility> {
+        let tok = self.peek().clone();
+        match tok.kind {
+            TokenKind::Public => {
+                self.advance();
+                Ok(Visibility::Public)
+            }
+            TokenKind::Private => {
+                self.advance();
+                Ok(Visibility::Private)
+            }
+            _ => Err(VantaError::new(
+                "expected `public` or `private` before blueprint member",
+                tok.line,
+                tok.column,
+            )),
+        }
+    }
+
     fn parse_func(&mut self, exported: bool) -> Result<Stmt> {
         let func_tok = self.advance().clone();
         self.skip_newlines();
@@ -1182,12 +1714,14 @@ impl Parser {
             )
         })?;
 
+        let span = Span::from_token_len(name_tok.line, name_tok.column, name.len());
         Ok(Stmt::Func {
             name,
             params,
             return_type,
             body,
             exported,
+            span,
         })
     }
 
@@ -1450,6 +1984,9 @@ impl Parser {
     }
 
     fn parse_primary(&mut self) -> Result<Expr> {
+        if self.check(&TokenKind::Super) {
+            return self.parse_super_call();
+        }
         let mut expr = self.parse_atom()?;
         loop {
             if self.check(&TokenKind::LeftBracket) {
@@ -1712,8 +2249,61 @@ impl Parser {
 
     fn parse_call(&mut self, callee: Expr, line: usize, column: usize) -> Result<Expr> {
         self.expect(&TokenKind::LeftParen)?;
-        let mut args = Vec::new();
+        let args = self.parse_arg_list()?;
+        self.expect(&TokenKind::RightParen).map_err(|_| {
+            VantaError::new("expected `)` after call arguments", line, column)
+        })?;
 
+        Ok(Expr::Call {
+            callee: Box::new(callee),
+            args,
+        })
+    }
+
+    fn parse_super_call(&mut self) -> Result<Expr> {
+        let super_tok = self.advance().clone();
+        self.skip_newlines();
+
+        let method = if self.check(&TokenKind::Dot) {
+            self.advance();
+            self.skip_newlines();
+            let field_tok = self.peek().clone();
+            let TokenKind::Identifier(name) = &field_tok.kind else {
+                return Err(VantaError::new(
+                    "expected method name after `super.`",
+                    field_tok.line,
+                    field_tok.column,
+                ));
+            };
+            let name = name.clone();
+            self.advance();
+            self.skip_newlines();
+            Some(name)
+        } else {
+            None
+        };
+
+        self.expect(&TokenKind::LeftParen).map_err(|_| {
+            VantaError::new(
+                "expected `(` after `super` or `super.method`",
+                super_tok.line,
+                super_tok.column,
+            )
+        })?;
+        let args = self.parse_arg_list()?;
+        self.expect(&TokenKind::RightParen).map_err(|_| {
+            VantaError::new(
+                "expected `)` after `super` arguments",
+                super_tok.line,
+                super_tok.column,
+            )
+        })?;
+
+        Ok(Expr::SuperCall { method, args })
+    }
+
+    fn parse_arg_list(&mut self) -> Result<Vec<Expr>> {
+        let mut args = Vec::new();
         if !self.check(&TokenKind::RightParen) {
             loop {
                 self.skip_newlines();
@@ -1726,15 +2316,7 @@ impl Parser {
                 break;
             }
         }
-
-        self.expect(&TokenKind::RightParen).map_err(|_| {
-            VantaError::new("expected `)` after call arguments", line, column)
-        })?;
-
-        Ok(Expr::Call {
-            callee: Box::new(callee),
-            args,
-        })
+        Ok(args)
     }
 
     fn skip_newlines(&mut self) {
@@ -2312,6 +2894,133 @@ obj.h = 10
     }
 
     #[test]
+    fn parses_blueprint_with_field_and_constructor() {
+        let source = r#"
+blueprint Counter {
+  private var value: int = 0
+
+  public func constructor(this, start: int) {
+    this.value = start
+  }
+}
+"#;
+        let tokens = Lexer::new(source).tokenize().unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Blueprint {
+                name,
+                parent,
+                fields,
+                methods,
+            } => {
+                assert_eq!(name, "Counter");
+                assert!(parent.is_none());
+                assert_eq!(fields.len(), 1);
+                assert_eq!(fields[0].name, "value");
+                assert_eq!(fields[0].visibility, Visibility::Private);
+                assert_eq!(methods.len(), 1);
+                assert_eq!(methods[0].name, "constructor");
+                assert_eq!(methods[0].visibility, Visibility::Public);
+                assert_eq!(methods[0].params[0].name, "this");
+                assert_eq!(methods[0].params[1].name, "start");
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_blueprint_parent_and_open_private() {
+        let sealed = Lexer::new(
+            r#"
+blueprint Child(Parent) {
+  public func constructor(this) {}
+}
+"#,
+        )
+        .tokenize()
+        .unwrap();
+        let program = Parser::new(sealed).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Blueprint { parent, .. } => {
+                let parent = parent.as_ref().unwrap();
+                assert_eq!(parent.name, "Parent");
+                assert!(!parent.inherit_private);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        let open = Lexer::new(
+            r#"
+blueprint Child(Parent:*) {
+  public func constructor(this) {
+    super(this)
+  }
+}
+"#,
+        )
+        .tokenize()
+        .unwrap();
+        let program = Parser::new(open).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Blueprint { parent, methods, .. } => {
+                let parent = parent.as_ref().unwrap();
+                assert_eq!(parent.name, "Parent");
+                assert!(parent.inherit_private);
+                match &methods[0].body[0] {
+                    Stmt::Expr(Expr::SuperCall { method, args }) => {
+                        assert!(method.is_none());
+                        assert_eq!(args.len(), 1);
+                    }
+                    other => panic!("unexpected body: {other:?}"),
+                }
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_data_blueprint() {
+        let tokens = Lexer::new(
+            r#"data blueprint NamedPoint(z: int*, label?: string*)[Point:*]"#,
+        )
+        .tokenize()
+        .unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::DataBlueprint {
+                name,
+                parent,
+                fields,
+            } => {
+                assert_eq!(name, "NamedPoint");
+                let parent = parent.as_ref().unwrap();
+                assert_eq!(parent.name, "Point");
+                assert!(parent.inherit_private);
+                assert_eq!(fields.len(), 2);
+                assert_eq!(fields[0].name, "z");
+                assert!(fields[0].public);
+                assert!(!fields[0].optional);
+                assert_eq!(fields[1].name, "label");
+                assert!(fields[1].public);
+                assert!(fields[1].optional);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn blueprint_requires_this_first_param() {
+        let source = r#"
+blueprint Bad {
+  public func constructor() {}
+}
+"#;
+        let tokens = Lexer::new(source).tokenize().unwrap();
+        let err = Parser::new(tokens).parse().unwrap_err();
+        assert!(err.message.contains("must take `this`"));
+    }
+
+    #[test]
     fn parses_read_statement_and_call() {
         let tokens = Lexer::new(r#"read "file.txt" as text"#)
             .tokenize()
@@ -2337,6 +3046,68 @@ obj.h = 10
                 }
                 other => panic!("unexpected init: {other:?}"),
             },
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_union_types_and_aliases() {
+        let tokens = Lexer::new(
+            r#"
+type Id = string | number | null
+var x: (string | int)[] = ["a", 1]
+func f() -> void {}
+"#,
+        )
+        .tokenize()
+        .unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::TypeAlias { name, ty } => {
+                assert_eq!(name, "Id");
+                assert_eq!(
+                    ty,
+                    &TypeExpr::Union(vec![
+                        TypeExpr::Named("string".into()),
+                        TypeExpr::Named("number".into()),
+                        TypeExpr::Named("null".into()),
+                    ])
+                );
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+        match &program.statements[1] {
+            Stmt::Var {
+                type_annotation: Some(ty),
+                ..
+            } => {
+                assert_eq!(
+                    ty,
+                    &TypeExpr::Array(Box::new(TypeExpr::Union(vec![
+                        TypeExpr::Named("string".into()),
+                        TypeExpr::Named("int".into()),
+                    ])))
+                );
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+        match &program.statements[2] {
+            Stmt::Func {
+                return_type: Some(ty),
+                ..
+            } => {
+                assert_eq!(ty, &TypeExpr::Named("void".into()));
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn type_builtin_call_still_parses() {
+        let tokens = Lexer::new(r#"print(type(1))"#).tokenize().unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Expr(Expr::Call { .. }) => {}
             other => panic!("unexpected: {other:?}"),
         }
     }

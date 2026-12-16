@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Objects & interfaces — VantaScript</title>
-  <meta name="description" content="Object literals, interface and interface free, member assignment." />
+  <title>Objects, interfaces & blueprints — VantaScript</title>
+  <meta name="description" content="Object literals, interfaces, and blueprint (class) declarations." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -30,7 +30,7 @@
       <a href="../guide/index.html">Overview</a>
       <a href="../guide/variables.html">Variables</a>
       <a href="../guide/types-and-values.html">Types & values</a>
-      <a href="../guide/objects.html" aria-current="page">Objects & interfaces</a>
+      <a href="../guide/objects.html" aria-current="page">Objects, interfaces & blueprints</a>
       <a href="../guide/operators.html">Operators</a>
       <a href="../guide/control-flow.html">Control flow</a>
       <a href="../guide/functions.html">Functions</a>
@@ -42,8 +42,8 @@
     <main class="doc-main">
       <article class="doc-article">
 
-        <h1>Objects &amp; interfaces</h1>
-        <p class="lead">Objects are maps of named fields. Interfaces describe required shapes; <code>free</code> allows additional fields.</p>
+        <h1>Objects, interfaces &amp; blueprints</h1>
+        <p class="lead">Objects are maps of named fields. Interfaces describe required shapes; <code>blueprint</code> declares classes with fields, methods, and <code>this</code>.</p>
 
         <h2>Object literals</h2>
         <pre class="vnt"><code>var o = {
@@ -93,6 +93,56 @@ print(x.h)</code></pre>
           <li>Sealed + extra field (create or <code>obj.extra = …</code>) → runtime error</li>
         </ul>
         <div class="note">Interfaces are file-local in v1 — they cannot be imported or exported yet. See <code>examples/objects.vnt</code>.</div>
+
+        <h2>Blueprints</h2>
+        <p>A <code>blueprint</code> is a class. Fields and methods require <code>public</code> or <code>private</code>. Methods take an explicit first parameter named <code>this</code>. Call <code>Name(args…)</code> to construct; that runs <code>constructor</code>.</p>
+        <pre class="vnt"><code>blueprint ParentCounter {
+  private var value: int = 0
+
+  public func constructor(this, start: int) {
+    this.value = start
+  }
+
+  public func get(this) -> int {
+    return this.value
+  }
+}
+
+# Parent:* lets the child use the parent's private members
+blueprint Counter(ParentCounter:*) {
+  public func constructor(this, start: int) {
+    super(this, start)
+  }
+
+  public func inc(this) {
+    this.value += 1
+  }
+}
+
+var c: ParentCounter = Counter(10)
+c.inc()
+print(c.get())   # 11
+print(type(c))   # Counter</code></pre>
+        <ul>
+          <li>Single inheritance: <code>blueprint Child(Parent)</code> or <code>blueprint Child(Parent:*)</code></li>
+          <li><code>:*</code> opens the parent’s private members to the child; without it, parent privates stay hidden</li>
+          <li><code>super(this, …)</code> calls the parent constructor; <code>super.method(this, …)</code> calls the parent method</li>
+          <li>Field defaults run ancestor → child before <code>constructor</code></li>
+          <li>Call sites omit <code>this</code>: <code>c.inc()</code>, not <code>c.inc(c)</code></li>
+          <li>Blueprints are file-local (not importable/exportable yet)</li>
+        </ul>
+
+        <h2>Data blueprints</h2>
+        <p>Compact field-only blueprints with an auto-generated constructor. No method body. Trailing <code>*</code> on a type makes the field public; <code>name?</code> makes the constructor parameter optional (omitted → <code>null</code>). Optional fields must come after required ones. Inherit only from other data blueprints with <code>[Parent]</code> / <code>[Parent:*]</code>. A normal <code>blueprint</code> may inherit a data blueprint.</p>
+        <pre class="vnt"><code>data blueprint Point(x: int*, y: int*)
+
+data blueprint NamedPoint(z: int*, label?: string*)[Point:*]
+
+var p = NamedPoint(1, 2, 3, "hi")
+print(p.x)
+var q = NamedPoint(10, 20, 30)
+print(q.label)   # null</code></pre>
+        <div class="note">See <code>examples/blueprint_demo.vnt</code> and <code>examples/data_blueprint_demo.vnt</code>.</div>
 
       </article>
   <nav class="doc-pager" aria-label="Page">

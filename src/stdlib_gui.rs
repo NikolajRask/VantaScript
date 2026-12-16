@@ -176,6 +176,7 @@ fn window_handle(id: i64) -> Value {
     Value::Object {
         fields,
         interface_name: None,
+        blueprint_name: None,
     }
 }
 
@@ -671,6 +672,7 @@ fn gui_size(values: &[Value]) -> Result<Value> {
         Ok(Value::Object {
             fields,
             interface_name: None,
+            blueprint_name: None,
         })
     })
 }
@@ -857,6 +859,7 @@ fn gui_mouse(values: &[Value]) -> Result<Value> {
         Ok(Value::Object {
             fields,
             interface_name: None,
+            blueprint_name: None,
         })
     })
 }

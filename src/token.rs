@@ -21,6 +21,11 @@ pub enum TokenKind {
     Builtin,
     Interface,
     Free,
+    Blueprint,
+    Data,
+    Public,
+    Private,
+    Super,
     And,
     Or,
     Not,
@@ -77,6 +82,7 @@ pub enum TokenKind {
     SlashEqual,
     Percent,
     AmpAmp,
+    Pipe,
     PipePipe,
 }
 

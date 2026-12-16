@@ -30,7 +30,7 @@
       <a href="guide/index.html">Overview</a>
       <a href="guide/variables.html">Variables</a>
       <a href="guide/types-and-values.html">Types & values</a>
-      <a href="guide/objects.html">Objects & interfaces</a>
+      <a href="guide/objects.html">Objects, interfaces & blueprints</a>
       <a href="guide/operators.html">Operators</a>
       <a href="guide/control-flow.html">Control flow</a>
       <a href="guide/functions.html">Functions</a>
@@ -112,6 +112,29 @@ var x: Test = {
 
 x.h = 10
 print(x.h)</code></pre>
+
+        <h2>blueprint_demo.vnt</h2>
+        <pre class="vnt"><code>blueprint ParentCounter {
+  private var value: int = 0
+  public func constructor(this, start: int) { this.value = start }
+  public func get(this) -> int { return this.value }
+}
+
+blueprint Counter(ParentCounter:*) {
+  public func constructor(this, start: int) { super(this, start) }
+  public func inc(this) { this.value += 1 }
+}
+
+var c = Counter(10)
+c.inc()
+print(c.get())</code></pre>
+
+        <h2>data_blueprint_demo.vnt</h2>
+        <pre class="vnt"><code>data blueprint Point(x: int*, y: int*)
+data blueprint NamedPoint(z: int*, label?: string*)[Point:*]
+
+var p = NamedPoint(1, 2, 3, "hi")
+print(p.x)</code></pre>
 
         <h2>random_demo.vnt</h2>
         <pre class="vnt"><code>import random from "random"
