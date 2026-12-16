@@ -303,7 +303,7 @@ while gui.is_open(win) {
 
   if game.key_pressed(win, "escape") {
     gui.close(win)
-  } else {
+  } else { 
     gui.present(win)
   }
 }
