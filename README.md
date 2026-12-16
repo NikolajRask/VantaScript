@@ -16,7 +16,7 @@ Then visit `http://localhost:8080`.
 
 ## Status
 
-Minimal scaffold: lexer → parser → tree-walking interpreter. Supports `print`/`range`/`len`/`str`/`int`/`float`/`type`/`read`/`input`/`eval`, strings (including methods like `split` / `replace`), ints, floats, bools, arrays (including methods like `contains` / `append` / `sort`), tuples, objects, `interface` / `interface free`, `blueprint` classes, `func`, `var`/`const`, `for`, `while`, `import`/`export` modules, and the native `random` / `math` / `time` / `json` / `test` / `graph` stdlibs.
+Minimal scaffold: lexer → parser → tree-walking interpreter. Supports `print`/`range`/`len`/`str`/`int`/`float`/`type`/`read`/`input`/`eval`, strings (including methods like `split` / `replace`), ints, floats, bools, arrays (including methods like `contains` / `append` / `sort`), tuples, objects, `interface` / `interface free`, `blueprint` classes, `func`, `var`/`const`, `for`, `while`, `import`/`export` modules, and the native `random` / `math` / `time` / `json` / `test` / `graph` / `os` / `path` / `regex` / `csv` / `base64` / `hash` stdlibs.
 
 ## Build & run
 
@@ -49,7 +49,7 @@ cargo build --release
 
 ## Editor highlighting & icons (VS Code / Cursor)
 
-A TextMate grammar, IntelliSense for `math` / `random`, and file icons live in [`editors/vscode`](editors/vscode). After installing, reload the window for `.vnt` highlighting, member suggestions, and the Vanta “V” icon.
+A TextMate grammar, IntelliSense for `math` / `random`, file icons, and a **Run** play button live in [`editors/vscode`](editors/vscode). After installing, reload the window for `.vnt` highlighting, member suggestions, the Vanta “V” icon, and the editor title Run control (same play button as Python).
 
 ```bash
 # Cursor (folder name must match package.json version)
@@ -66,9 +66,9 @@ ln -sfn "$(pwd)/editors/vscode" "$HOME/.vscode/extensions/vantascript.vantascrip
 
 Then run **Developer: Reload Window**. In the status bar, language mode should say **VantaScript** (not Plain Text / TypeScript).
 
-With `vantac` on your `PATH` (or a workspace `target/debug/vantac` build), the extension shows **type warnings** and parse errors as squiggles — for example `var x: string = "a"` followed by `x = 1`. Toggle via `vantascript.diagnostics.enable`; set `vantascript.vantacPath` if the binary is not on `PATH`.
+With `vantac` on your `PATH` (or a workspace `target/debug/vantac` build), the extension shows **type warnings** and parse errors as squiggles — for example `var x: string = "a"` followed by `x = 1`. Toggle via `vantascript.diagnostics.enable`; set `vantascript.vantacPath` if the binary is not on `PATH`. Click the play button (or use **VantaScript: Run File** / Cmd/Ctrl+F5) to run the current `.vnt` file in a “VantaScript” terminal via `vantac`.
 
-After `import math from "math"` (or `random` / `time` / `json` / `test` / `graph`), typing `math.` / `random.` / `time.` / `json.` / `test.` / `graph.` suggests members. Import paths also suggest those module names.
+After `import math from "math"` (or `random` / `time` / `json` / `test` / `graph` / `os` / `path` / `regex` / `csv` / `base64` / `hash`), typing `math.` / `random.` / `time.` / `json.` / `test.` / `graph.` / `os.` / `path.` / `regex.` / `csv.` / `base64.` / `hash.` suggests members. Import paths also suggest those module names.
 
 `.vnt` files use a teal Material Icon Theme clone (TypeScript-style badge). A custom **VS** badge SVG also lives in `editors/vscode/icons/` for a future dedicated icon theme.
 
@@ -467,6 +467,117 @@ print(parts.hour, parts.minute)
 ```
 
 Signatures live in [`stdlib/time.vnt`](stdlib/time.vnt).
+
+## Os stdlib
+
+Built-in module for process environment and platform info. Working directory APIs use the **process** cwd (not script-relative like `fs`):
+
+```vnt
+import os from "os"
+
+print(os.platform(), os.arch())
+print(os.cwd())
+print(os.home())
+print(os.temp_dir())
+print(os.sep())
+print(os.env("PATH"))
+print(os.env("MISSING", "fallback"))
+print(os.args())
+# os.chdir("/tmp")
+# os.exit(0)
+```
+
+Trailing CLI args after the script path are available via `os.args()` (`vantac run app.vnt a b` → `["a", "b"]`). Signatures live in [`stdlib/os.vnt`](stdlib/os.vnt). See [`examples/os_demo.vnt`](examples/os_demo.vnt).
+
+## Path stdlib
+
+Built-in module for pure path-string helpers (complements `fs` I/O and `os` process APIs):
+
+```vnt
+import path from "path"
+
+print(path.join("a", "b", "c.txt"))
+print(path.basename("/tmp/c.txt"))
+print(path.dirname("/tmp/c.txt"))
+print(path.ext("c.txt"), path.stem("c.txt"))
+print(path.normalize("a/./b/../c"))
+print(path.is_abs("/tmp"))
+print(path.abs("."))
+print(path.relative("a/b", "a/b/c/d"))
+print(path.split("/tmp/c.txt"))
+print(path.splitext("/tmp/c.txt"))
+print(path.sep())
+```
+
+`path.abs` uses the process cwd (same as `os.cwd`). Signatures live in [`stdlib/path.vnt`](stdlib/path.vnt). See [`examples/path_demo.vnt`](examples/path_demo.vnt).
+
+## Regex stdlib
+
+Built-in module for regular expressions (Rust regex syntax):
+
+```vnt
+import regex from "regex"
+
+print(regex.test("\\d+", "abc123"))
+var m = regex.find("(\\w+)@(\\w+)", "hi a@b there")
+print(m.matched, m.start, m.end, m.groups)
+print(regex.findall("\\w+", "one two three"))
+print(regex.replace("\\s+", "a  b  c", "_", 1))
+print(regex.split(",", "a,b,c"))
+print(regex.escape("a+b?"))
+```
+
+`find` / `finditer` return objects `{ matched, start, end, groups }` (`groups` are capture groups 1..; unmatched optionals are `null`). Signatures live in [`stdlib/regex.vnt`](stdlib/regex.vnt). See [`examples/regex_demo.vnt`](examples/regex_demo.vnt).
+
+## Csv stdlib
+
+Built-in module for comma-delimited CSV text (pair with `fs` for files):
+
+```vnt
+import csv from "csv"
+
+var rows = csv.parse("a,b\n1,2")
+print(csv.stringify(rows))
+
+var people = csv.parse("name,age\nAda,36", True)
+print(people[0].name)
+print(csv.stringify(people))
+print(csv.valid("a,b\n1,2"))
+```
+
+`parse(..., True)` uses the first row as object keys (empty headers become `col_0`, …). `stringify` accepts `string[][]` or `object[]` (object keys sorted for a stable header). Signatures live in [`stdlib/csv.vnt`](stdlib/csv.vnt). See [`examples/csv_demo.vnt`](examples/csv_demo.vnt).
+
+## Base64 stdlib
+
+Built-in module for Base64 encode/decode (standard and URL-safe):
+
+```vnt
+import base64 from "base64"
+
+print(base64.encode("hello"))
+print(base64.decode("aGVsbG8="))
+print(base64.url_encode("hello?"))
+print(base64.url_decode(base64.url_encode("hello?")))
+```
+
+`encode` / `decode` use standard Base64 with padding. `url_encode` / `url_decode` use the URL-safe alphabet without padding. Decode errors on invalid Base64 or non-UTF-8 output. Signatures live in [`stdlib/base64.vnt`](stdlib/base64.vnt). See [`examples/base64_demo.vnt`](examples/base64_demo.vnt).
+
+## Hash stdlib
+
+Built-in module for checksum digests (SHA-256 and MD5), not a full crypto suite:
+
+```vnt
+import hash from "hash"
+import fs from "fs"
+
+print(hash.sha256("hello"))
+print(hash.md5("hello"))
+fs.write("note.txt", "hello")
+print(hash.file_hash("note.txt"))
+print(hash.file_hash("note.txt", "md5"))
+```
+
+`sha256` / `md5` hash UTF-8 text. `file_hash` hashes raw file bytes (path relative to the script, same as `fs`); the optional second argument is `"sha256"` (default) or `"md5"`. Digests are lowercase hex. Signatures live in [`stdlib/hash.vnt`](stdlib/hash.vnt). See [`examples/hash_demo.vnt`](examples/hash_demo.vnt).
 
 ## JSON stdlib
 

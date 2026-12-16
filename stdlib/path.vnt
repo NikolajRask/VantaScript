@@ -1,0 +1,26 @@
+# Native stdlib module `path` (implemented by the runtime).
+# Import:
+#   import path from "path"
+#   import * from "path" as path
+#
+# Pure path-string helpers (no file I/O except abs, which uses process cwd).
+#
+# path.join(a, b, ...) -> string              # 1+ segments; OS separator
+# path.basename(p: string) -> string
+# path.dirname(p: string) -> string
+# path.ext(p: string) -> string               # ".txt" or "" (includes the dot)
+# path.stem(p: string) -> string              # filename without extension
+# path.normalize(p: string) -> string         # collapse . / .. / duplicate seps
+# path.is_abs(p: string) -> bool
+# path.abs(p: string) -> string               # absolute vs process cwd + normalize
+# path.relative(from: string, to: string) -> string
+# path.split(p: string) -> string[]           # [dirname, basename]
+# path.splitext(p: string) -> string[]        # [root, ext]
+# path.sep() -> string                        # "/" or "\\"
+#
+# Example:
+#   import path from "path"
+#   print(path.join("a", "b", "c.txt"))
+#   print(path.basename("/tmp/c.txt"))
+#   print(path.ext("c.txt"))
+#   print(path.normalize("a/./b/../c"))

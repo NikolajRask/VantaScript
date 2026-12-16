@@ -1,0 +1,37 @@
+# Native stdlib module `regex` (implemented by the runtime).
+# Import:
+#   import regex from "regex"
+#   import * from "regex" as regex
+#
+# Patterns use Rust regex syntax. Invalid patterns raise a runtime error.
+#
+# regex.test(pattern: string, text: string) -> bool
+#
+# regex.find(pattern: string, text: string) -> object | null
+#   { matched: string, start: int, end: int, groups: string[] }
+#   groups = capture groups only (1..); unmatched optional groups are null
+#   (`matched` not `match` — match is a reserved keyword)
+#
+# regex.findall(pattern: string, text: string) -> string[]
+#   all full-match strings
+#
+# regex.finditer(pattern: string, text: string) -> object[]
+#   all match objects (same shape as find)
+#
+# regex.replace(pattern: string, text: string, repl: string) -> string
+# regex.replace(pattern: string, text: string, repl: string, count: int) -> string
+#   count omitted or <= 0 → replace all; count > 0 → at most that many
+#   repl may use $0 / $1 / ${1} capture refs
+#
+# regex.split(pattern: string, text: string) -> string[]
+# regex.split(pattern: string, text: string, maxsplit: int) -> string[]
+#   maxsplit omitted or <= 0 → unlimited
+#
+# regex.escape(text: string) -> string
+#
+# Example:
+#   import regex from "regex"
+#   print(regex.test("\\d+", "abc123"))
+#   var m = regex.find("(\\w+)@(\\w+)", "a@b")
+#   print(m.matched, m.groups)
+#   print(regex.replace("\\s+", "a  b  c", " ", 1))

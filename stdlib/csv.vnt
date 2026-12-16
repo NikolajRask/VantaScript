@@ -1,0 +1,26 @@
+# Native stdlib module `csv` (implemented by the runtime).
+# Import:
+#   import csv from "csv"
+#   import * from "csv" as csv
+#
+# Comma-delimited CSV. Pair with fs.read / fs.write for files.
+#
+# csv.parse(text: string) -> string[][]
+#   rows of cell strings
+#
+# csv.parse(text: string, header: bool) -> string[][] | object[]
+#   header True → array of objects; first row = keys (values still strings)
+#   empty header cells become "col_0", "col_1", …
+#
+# csv.stringify(rows: array) -> string
+#   string[][] → no header row
+#   object[] → header from first object's keys (sorted), then data rows
+#   missing keys → empty cell; null → ""; other values via display()
+#
+# csv.valid(text: string) -> bool
+#
+# Example:
+#   import csv from "csv"
+#   var rows = csv.parse("name,age\nAda,36", True)
+#   print(rows[0].name)
+#   print(csv.stringify([["a", "b"], ["1", "2"]]))

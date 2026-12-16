@@ -177,6 +177,32 @@
       { "label": "slider", "insert": "slider($1, \"$2\", $3, $4, $5, $6, $7, $8)", "detail": "(win, id, x, y, w, value, min, max) -> float", "doc": "Slider; returns updated value" }
     ]
   },
+  "game": {
+    "functions": [
+      { "label": "clock", "insert": "clock()", "detail": "() -> object", "doc": "Create a frame clock → { id }" },
+      { "label": "dt", "insert": "dt($0)", "detail": "(clock) -> float", "doc": "Seconds since last dt (0 on first call)" },
+      { "label": "elapsed", "insert": "elapsed($0)", "detail": "(clock) -> float", "doc": "Seconds since clock create/reset" },
+      { "label": "reset_clock", "insert": "reset_clock($0)", "detail": "(clock) -> null", "doc": "Reset elapsed and dt baseline" },
+      { "label": "format_time", "insert": "format_time($0)", "detail": "(seconds) -> string", "doc": "Format seconds as MM:SS" },
+      { "label": "input", "insert": "input($0)", "detail": "(win) -> object", "doc": "Mouse + button edges → { x, y, left, right, left_pressed, … }" },
+      { "label": "key_pressed", "insert": "key_pressed($1, \"$2\")", "detail": "(win, name) -> bool", "doc": "True on the frame a key was pressed" },
+      { "label": "key_released", "insert": "key_released($1, \"$2\")", "detail": "(win, name) -> bool", "doc": "True on the frame a key was released" },
+      { "label": "cell_index", "insert": "cell_index(${1:cols}, ${2:c}, ${3:r})", "detail": "(cols, c, r) -> int", "doc": "Flat index for column c, row r" },
+      { "label": "cell_col", "insert": "cell_col(${1:cols}, ${2:i})", "detail": "(cols, i) -> int", "doc": "Column of flat index i" },
+      { "label": "cell_row", "insert": "cell_row(${1:cols}, ${2:i})", "detail": "(cols, i) -> int", "doc": "Row of flat index i" },
+      { "label": "on_board", "insert": "on_board(${1:cols}, ${2:rows}, ${3:c}, ${4:r})", "detail": "(cols, rows, c, r) -> bool", "doc": "True if (c, r) is inside the board" },
+      { "label": "neighbors", "insert": "neighbors(${1:cols}, ${2:rows}, ${3:i})", "detail": "(cols, rows, i) -> int[]", "doc": "8-directional neighbor indices" },
+      { "label": "neighbors4", "insert": "neighbors4(${1:cols}, ${2:rows}, ${3:i})", "detail": "(cols, rows, i) -> int[]", "doc": "4-directional neighbor indices" },
+      { "label": "hit_cell", "insert": "hit_cell(${1:mx}, ${2:my}, ${3:ox}, ${4:oy}, ${5:cw}, ${6:ch}, ${7:cols}, ${8:rows})", "detail": "(mx, my, ox, oy, cw, ch, cols, rows) -> object|null", "doc": "Mouse → { col, row } or null" },
+      { "label": "fill", "insert": "fill(${1:n}, ${2:value})", "detail": "(n, value) -> array", "doc": "Array of length n filled with value" },
+      { "label": "point_in_rect", "insert": "point_in_rect(${1:px}, ${2:py}, ${3:x}, ${4:y}, ${5:w}, ${6:h})", "detail": "(px, py, x, y, w, h) -> bool", "doc": "Point-in-AABB test" },
+      { "label": "rects_overlap", "insert": "rects_overlap(${1:x1}, ${2:y1}, ${3:w1}, ${4:h1}, ${5:x2}, ${6:y2}, ${7:w2}, ${8:h2})", "detail": "(x1,y1,w1,h1,x2,y2,w2,h2) -> bool", "doc": "AABB overlap test" },
+      { "label": "circles_overlap", "insert": "circles_overlap(${1:x1}, ${2:y1}, ${3:r1}, ${4:x2}, ${5:y2}, ${6:r2})", "detail": "(x1,y1,r1,x2,y2,r2) -> bool", "doc": "Circle overlap test" },
+      { "label": "lerp", "insert": "lerp(${1:a}, ${2:b}, ${3:t})", "detail": "(a, b, t) -> float", "doc": "Linear interpolate a→b by t" },
+      { "label": "normalize", "insert": "normalize(${1:x}, ${2:y})", "detail": "(x, y) -> object", "doc": "Unit vector → { x, y }; zero → {0,0}" },
+      { "label": "move_toward", "insert": "move_toward(${1:x}, ${2:y}, ${3:tx}, ${4:ty}, ${5:dist})", "detail": "(x, y, tx, ty, max_dist) -> object", "doc": "Step toward target → { x, y }" }
+    ]
+  },
   "chess": {
     "functions": [
       { "label": "new", "insert": "new()", "detail": "() -> object", "doc": "Start a new game → { id }" },
@@ -309,6 +335,71 @@
       { "label": "ttest_rel", "insert": "ttest_rel($1, $2)", "detail": "(xs, ys) -> object", "doc": "Paired t-test" },
       { "label": "chisquare", "insert": "chisquare($0)", "detail": "(observed[, expected]) -> object", "doc": "Chi-square goodness of fit" },
       { "label": "anova", "insert": "anova($0)", "detail": "(groups) -> object", "doc": "One-way ANOVA" }
+    ]
+  },
+  "os": {
+    "functions": [
+      { "label": "cwd", "insert": "cwd()", "detail": "() -> string", "doc": "Current working directory (process cwd)" },
+      { "label": "chdir", "insert": "chdir(\"$1\")", "detail": "(path) -> null", "doc": "Change the process working directory" },
+      { "label": "env", "insert": "env(\"$1\")", "detail": "(name) / (name, default) -> string | null", "doc": "Read an environment variable (missing → null, or default)" },
+      { "label": "set_env", "insert": "set_env(\"$1\", \"$2\")", "detail": "(name, value) -> null", "doc": "Set an environment variable" },
+      { "label": "unset_env", "insert": "unset_env(\"$1\")", "detail": "(name) -> null", "doc": "Remove an environment variable" },
+      { "label": "args", "insert": "args()", "detail": "() -> string[]", "doc": "Script argv after the .vnt path" },
+      { "label": "exit", "insert": "exit($0)", "detail": "() / (code) -> null", "doc": "Exit the process (default code 0)" },
+      { "label": "platform", "insert": "platform()", "detail": "() -> string", "doc": "OS name: macos, linux, windows, …" },
+      { "label": "arch", "insert": "arch()", "detail": "() -> string", "doc": "CPU architecture, e.g. aarch64" },
+      { "label": "home", "insert": "home()", "detail": "() -> string", "doc": "User home directory (HOME / USERPROFILE)" },
+      { "label": "temp_dir", "insert": "temp_dir()", "detail": "() -> string", "doc": "System temporary directory" },
+      { "label": "sep", "insert": "sep()", "detail": "() -> string", "doc": "Path separator: / or \\" }
+    ]
+  },
+  "path": {
+    "functions": [
+      { "label": "join", "insert": "join($1)", "detail": "(a, b, ...) -> string", "doc": "Join path segments with the OS separator" },
+      { "label": "basename", "insert": "basename(\"$1\")", "detail": "(p) -> string", "doc": "Final path component" },
+      { "label": "dirname", "insert": "dirname(\"$1\")", "detail": "(p) -> string", "doc": "Directory portion of a path" },
+      { "label": "ext", "insert": "ext(\"$1\")", "detail": "(p) -> string", "doc": "File extension including the leading dot, or empty" },
+      { "label": "stem", "insert": "stem(\"$1\")", "detail": "(p) -> string", "doc": "Filename without extension" },
+      { "label": "normalize", "insert": "normalize(\"$1\")", "detail": "(p) -> string", "doc": "Collapse . / .. and duplicate separators" },
+      { "label": "is_abs", "insert": "is_abs(\"$1\")", "detail": "(p) -> bool", "doc": "True if the path is absolute" },
+      { "label": "abs", "insert": "abs(\"$1\")", "detail": "(p) -> string", "doc": "Absolute path relative to process cwd, then normalize" },
+      { "label": "relative", "insert": "relative(\"$1\", \"$2\")", "detail": "(from, to) -> string", "doc": "Relative path from one location to another" },
+      { "label": "split", "insert": "split(\"$1\")", "detail": "(p) -> string[]", "doc": "[dirname, basename]" },
+      { "label": "splitext", "insert": "splitext(\"$1\")", "detail": "(p) -> string[]", "doc": "[root, ext]" },
+      { "label": "sep", "insert": "sep()", "detail": "() -> string", "doc": "Path separator: / or \\" }
+    ]
+  },
+  "regex": {
+    "functions": [
+      { "label": "test", "insert": "test(\"$1\", \"$2\")", "detail": "(pattern, text) -> bool", "doc": "True if the pattern matches anywhere in text" },
+      { "label": "find", "insert": "find(\"$1\", \"$2\")", "detail": "(pattern, text) -> object | null", "doc": "First match object: { matched, start, end, groups }" },
+      { "label": "findall", "insert": "findall(\"$1\", \"$2\")", "detail": "(pattern, text) -> string[]", "doc": "All full-match strings" },
+      { "label": "finditer", "insert": "finditer(\"$1\", \"$2\")", "detail": "(pattern, text) -> object[]", "doc": "All match objects" },
+      { "label": "replace", "insert": "replace(\"$1\", \"$2\", \"$3\")", "detail": "(pattern, text, repl[, count]) -> string", "doc": "Replace matches; count omitted/<=0 replaces all" },
+      { "label": "split", "insert": "split(\"$1\", \"$2\")", "detail": "(pattern, text[, maxsplit]) -> string[]", "doc": "Split text on pattern matches" },
+      { "label": "escape", "insert": "escape(\"$1\")", "detail": "(text) -> string", "doc": "Escape text for use as a literal pattern" }
+    ]
+  },
+  "csv": {
+    "functions": [
+      { "label": "parse", "insert": "parse($0)", "detail": "(text[, header]) -> array", "doc": "Parse CSV text into string[][] or object[] when header is True" },
+      { "label": "stringify", "insert": "stringify($0)", "detail": "(rows) -> string", "doc": "Serialize string[][] or object[] to CSV text" },
+      { "label": "valid", "insert": "valid($0)", "detail": "(text) -> bool", "doc": "True if text parses as CSV without error" }
+    ]
+  },
+  "base64": {
+    "functions": [
+      { "label": "encode", "insert": "encode($0)", "detail": "(text) -> string", "doc": "Standard Base64 encode with padding" },
+      { "label": "decode", "insert": "decode($0)", "detail": "(text) -> string", "doc": "Standard Base64 decode to UTF-8 string" },
+      { "label": "url_encode", "insert": "url_encode($0)", "detail": "(text) -> string", "doc": "URL-safe Base64 encode without padding" },
+      { "label": "url_decode", "insert": "url_decode($0)", "detail": "(text) -> string", "doc": "URL-safe Base64 decode to UTF-8 string" }
+    ]
+  },
+  "hash": {
+    "functions": [
+      { "label": "sha256", "insert": "sha256($0)", "detail": "(text) -> string", "doc": "SHA-256 of UTF-8 text as lowercase hex" },
+      { "label": "md5", "insert": "md5($0)", "detail": "(text) -> string", "doc": "MD5 of UTF-8 text as lowercase hex" },
+      { "label": "file_hash", "insert": "file_hash($0)", "detail": "(path[, algo]) -> string", "doc": "Hash raw file bytes; algo is sha256 (default) or md5" }
     ]
   }
 }

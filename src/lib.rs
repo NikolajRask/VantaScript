@@ -5,14 +5,21 @@ pub mod interpreter;
 pub mod lexer;
 pub mod parser;
 pub mod stdlib_array;
+pub mod stdlib_base64;
 pub mod stdlib_chess;
+pub mod stdlib_csv;
 pub mod stdlib_fetch;
 pub mod stdlib_fs;
+pub mod stdlib_game;
 pub mod stdlib_graph;
 pub mod stdlib_gui;
+pub mod stdlib_hash;
 pub mod stdlib_json;
 pub mod stdlib_math;
+pub mod stdlib_os;
+pub mod stdlib_path;
 pub mod stdlib_random;
+pub mod stdlib_regex;
 pub mod stdlib_rest;
 pub mod stdlib_sqlite;
 pub mod stdlib_stats;
@@ -38,13 +45,18 @@ pub fn run(source: &str) -> Result<()> {
 
 /// Lex, parse, and interpret a `.vnt` file from disk.
 pub fn run_file(path: &Path) -> Result<()> {
+    run_file_with_args(path, &[])
+}
+
+/// Like `run_file`, with script argv for `os.args()`.
+pub fn run_file_with_args(path: &Path, args: &[String]) -> Result<()> {
     let source = fs::read_to_string(path).map_err(|e| {
         VantaError::new(format!("could not read `{}`: {e}", path.display()), 1, 1)
     })?;
     let path = path
         .canonicalize()
         .unwrap_or_else(|_| path.to_path_buf());
-    run_with_path(&source, path)
+    run_with_path_and_args(&source, path, args)
 }
 
 /// Lex, parse, and interpret source into the given writer (useful for tests).
@@ -54,9 +66,15 @@ pub fn run_with_writer<W: Write>(source: &str, writer: W) -> Result<()> {
 
 /// Lex, parse, and interpret source with an explicit file path for import resolution.
 pub fn run_with_path(source: &str, path: PathBuf) -> Result<()> {
+    run_with_path_and_args(source, path, &[])
+}
+
+/// Like `run_with_path`, with script argv for `os.args()`.
+pub fn run_with_path_and_args(source: &str, path: PathBuf, args: &[String]) -> Result<()> {
     let tokens = Lexer::new(source).tokenize()?;
     let program = Parser::new(tokens).parse()?;
-    let mut interpreter = Interpreter::with_writer_and_path(std::io::stdout(), path);
+    let mut interpreter =
+        Interpreter::with_writer_path_and_args(std::io::stdout(), path, args.to_vec());
     interpreter.interpret(&program)
 }
 
@@ -66,8 +84,18 @@ pub fn run_with_writer_and_path<W: Write>(
     path: PathBuf,
     writer: W,
 ) -> Result<()> {
+    run_with_writer_path_and_args(source, path, writer, &[])
+}
+
+/// Like `run_with_writer_and_path`, with script argv for `os.args()`.
+pub fn run_with_writer_path_and_args<W: Write>(
+    source: &str,
+    path: PathBuf,
+    writer: W,
+    args: &[String],
+) -> Result<()> {
     let tokens = Lexer::new(source).tokenize()?;
     let program = Parser::new(tokens).parse()?;
-    let mut interpreter = Interpreter::with_writer_and_path(writer, path);
+    let mut interpreter = Interpreter::with_writer_path_and_args(writer, path, args.to_vec());
     interpreter.interpret(&program)
 }

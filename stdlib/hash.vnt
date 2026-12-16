@@ -1,0 +1,27 @@
+# Native stdlib module `hash` (implemented by the runtime).
+# Import:
+#   import hash from "hash"
+#   import * from "hash" as hash
+#
+# Checksum digests as lowercase hex (not a full crypto suite).
+#
+# hash.sha256(text: string) -> string
+#   SHA-256 of UTF-8 bytes
+#
+# hash.md5(text: string) -> string
+#   MD5 of UTF-8 bytes
+#
+# hash.file_hash(path: string) -> string
+#   SHA-256 of raw file bytes (path relative to script, same as fs)
+#
+# hash.file_hash(path: string, algo: string) -> string
+#   algo: "sha256" | "md5"
+#
+# Example:
+#   import hash from "hash"
+#   import fs from "fs"
+#   print(hash.sha256("hello"))
+#   print(hash.md5("hello"))
+#   fs.write("note.txt", "hello")
+#   print(hash.file_hash("note.txt"))
+#   print(hash.file_hash("note.txt", "md5"))

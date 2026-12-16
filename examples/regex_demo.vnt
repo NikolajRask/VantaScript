@@ -1,0 +1,25 @@
+import regex from "regex"
+
+print(regex.test("\\d+", "abc123"))
+print(regex.test("\\d+", "abc"))
+
+var m = regex.find("(\\w+)@(\\w+)", "hi a@b there")
+print(m.matched)
+print(m.start)
+print(m.end)
+print(m.groups)
+
+print(regex.findall("\\w+", "one two three"))
+
+var hits = regex.finditer("(\\d+)", "a1 b22 c")
+print(len(hits))
+print(hits[0].matched)
+print(hits[1].groups)
+
+print(regex.replace("\\s+", "a  b  c", "_"))
+print(regex.replace("\\s+", "a  b  c", "_", 1))
+
+print(regex.split(",", "a,b,c"))
+print(regex.split(",", "a,b,c", 1))
+
+print(regex.escape("a+b?"))

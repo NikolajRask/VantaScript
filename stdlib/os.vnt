@@ -1,0 +1,33 @@
+# Native stdlib module `os` (implemented by the runtime).
+# Import:
+#   import os from "os"
+#   import * from "os" as os
+#
+# Working directory (process cwd — not script-relative like `fs`):
+# os.cwd() -> string
+# os.chdir(path: string) -> null
+#
+# Environment:
+# os.env(name: string) -> string | null          # missing → null
+# os.env(name: string, default: string) -> string
+# os.set_env(name: string, value: string) -> null
+# os.unset_env(name: string) -> null
+#
+# Process:
+# os.args() -> string[]                          # argv after the .vnt path
+# os.exit() -> null                              # exit code 0
+# os.exit(code: int) -> null                     # never returns
+#
+# Platform:
+# os.platform() -> string                        # "macos" | "linux" | "windows" | …
+# os.arch() -> string                            # e.g. "aarch64", "x86_64"
+# os.home() -> string                            # HOME / USERPROFILE
+# os.temp_dir() -> string
+# os.sep() -> string                             # "/" or "\\"
+#
+# Example:
+#   import os from "os"
+#   print(os.platform(), os.arch())
+#   print(os.cwd())
+#   print(os.env("PATH"))
+#   print(os.args())

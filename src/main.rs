@@ -20,7 +20,8 @@ fn main() {
                 print_usage();
                 process::exit(1);
             };
-            run_file(&path);
+            let script_args: Vec<String> = args.collect();
+            run_file(&path, &script_args);
         }
         "check" => {
             let mut json = false;
@@ -43,7 +44,10 @@ fn main() {
             };
             check_cmd(&path, json);
         }
-        path if looks_like_script(path) => run_file(path),
+        path if looks_like_script(path) => {
+            let script_args: Vec<String> = args.collect();
+            run_file(path, &script_args);
+        }
         other => {
             eprintln!("error: unknown command `{other}`");
             print_usage();
@@ -59,8 +63,8 @@ fn looks_like_script(path: &str) -> bool {
         || Path::new(path).exists()
 }
 
-fn run_file(path: &str) {
-    if let Err(e) = vanta::run_file(Path::new(path)) {
+fn run_file(path: &str, args: &[String]) {
+    if let Err(e) = vanta::run_file_with_args(Path::new(path), args) {
         eprintln!("{e}");
         process::exit(1);
     }
@@ -121,9 +125,9 @@ fn print_json(diagnostics: &[Diagnostic]) {
 fn print_usage() {
     eprintln!("VantaScript (vantac)\n");
     eprintln!("Usage:");
-    eprintln!("  vantac <file.vnt>              Run a VantaScript program");
-    eprintln!("  vantac run <file.vnt>          Same as above");
-    eprintln!("  vantac check <file.vnt>        Report type warnings and parse errors");
-    eprintln!("  vantac check --json <file|->   Same, as JSON (stdin when path is `-`)");
-    eprintln!("  vantac help                    Show this help");
+    eprintln!("  vantac <file.vnt> [args...]       Run a VantaScript program");
+    eprintln!("  vantac run <file.vnt> [args...]   Same as above");
+    eprintln!("  vantac check <file.vnt>           Report type warnings and parse errors");
+    eprintln!("  vantac check --json <file|->      Same, as JSON (stdin when path is `-`)");
+    eprintln!("  vantac help                       Show this help");
 }

@@ -1,0 +1,8 @@
+import hash from "hash"
+import fs from "fs"
+
+print(hash.sha256("hello"))
+print(hash.md5("hello"))
+fs.write("note.txt", "hello")
+print(hash.file_hash("note.txt"))
+print(hash.file_hash("note.txt", "md5"))

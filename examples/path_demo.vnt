@@ -1,0 +1,15 @@
+import path from "path"
+
+print(path.join("a", "b", "c.txt"))
+print(path.basename("/tmp/c.txt"))
+print(path.dirname("/tmp/c.txt"))
+print(path.ext("c.txt"))
+print(path.stem("c.txt"))
+print(path.normalize("a/./b/../c"))
+print(path.is_abs("/tmp"))
+print(path.is_abs("tmp"))
+print(path.abs("."))
+print(path.relative("a/b", "a/b/c/d"))
+print(path.split("/tmp/c.txt"))
+print(path.splitext("/tmp/c.txt"))
+print(path.sep())

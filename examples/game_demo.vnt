@@ -1,0 +1,150 @@
+# Game toolkit demo — free-form motion + grid hit-test.
+# Arrows / WASD move the ball. Click a grid cell to highlight it.
+# Escape closes the window.
+
+import gui from "gui"
+import game from "game"
+import math from "math"
+
+var win = gui.window({
+  title: "Vanta Game Toolkit",
+  width: 720,
+  height: 420
+})
+
+var clock = game.clock()
+
+# Free-form playfield
+var field_x = 24
+var field_y = 56
+var field_w = 320
+var field_h = 320
+var ball_x = field_x + field_w / 2
+var ball_y = field_y + field_h / 2
+var ball_r = 14
+var speed = 220.0
+
+# Grid panel
+var grid_cols = 6
+var grid_rows = 6
+var cell = 36
+var grid_ox = 400
+var grid_oy = 80
+var sel_col = -1
+var sel_row = -1
+
+var bg = 0x141821
+var panel = 0x1e2533
+var ink = 0xffffff
+var muted = 0x8b95a8
+var accent = 0x38bdf8
+var ball_color = 0xfbbf24
+var cell_bg = 0x2a3344
+var cell_hi = 0x3b82f6
+
+while gui.is_open(win) {
+  gui.frame(win)
+  var dt = game.dt(clock)
+  if dt > 0.05 {
+    dt = 0.05
+  }
+  var input = game.input(win)
+
+  # Keyboard motion
+  var dx = 0.0
+  var dy = 0.0
+  if gui.key_down(win, "left") or gui.key_down(win, "a") {
+    dx = dx - 1.0
+  }
+  if gui.key_down(win, "right") or gui.key_down(win, "d") {
+    dx = dx + 1.0
+  }
+  if gui.key_down(win, "up") or gui.key_down(win, "w") {
+    dy = dy - 1.0
+  }
+  if gui.key_down(win, "down") or gui.key_down(win, "s") {
+    dy = dy + 1.0
+  }
+  var dir = game.normalize(dx, dy)
+  ball_x = ball_x + dir.x * speed * dt
+  ball_y = ball_y + dir.y * speed * dt
+
+  # Keep ball inside playfield (circle vs inset rect)
+  var min_x = field_x + ball_r
+  var max_x = field_x + field_w - ball_r
+  var min_y = field_y + ball_r
+  var max_y = field_y + field_h - ball_r
+  ball_x = math.clamp(ball_x, min_x, max_x)
+  ball_y = math.clamp(ball_y, min_y, max_y)
+
+  # Optional: click-to-nudge toward mouse inside the field
+  if input.left_pressed {
+    if game.point_in_rect(input.x, input.y, field_x, field_y, field_w, field_h) {
+      var step = game.move_toward(ball_x, ball_y, input.x, input.y, 40.0)
+      ball_x = step.x
+      ball_y = step.y
+    }
+  }
+
+  # Grid selection
+  if input.left_pressed {
+    var hit = game.hit_cell(input.x, input.y, grid_ox, grid_oy, cell, cell, grid_cols, grid_rows)
+    if hit != null {
+      sel_col = hit.col
+      sel_row = hit.row
+    }
+  }
+
+  gui.clear(win, bg)
+
+  # Header
+  gui.fill_rect(win, 0, 0, 720, 40, panel)
+  gui.text(win, 24, 12, "GAME TOOLKIT", ink, 2)
+  gui.text(win, 280, 14, "Time " + game.format_time(game.elapsed(clock)), muted, 1)
+
+  # Playfield
+  gui.fill_rect(win, field_x - 4, field_y - 4, field_w + 8, field_h + 8, panel)
+  gui.fill_rect(win, field_x, field_y, field_w, field_h, 0x0f131a)
+  gui.stroke_rect(win, field_x, field_y, field_w, field_h, 0x334155)
+  gui.text(win, field_x, field_y - 18, "Free-form (WASD / arrows)", muted, 1)
+  gui.fill_circle(win, int(ball_x), int(ball_y), ball_r, ball_color)
+
+  # Target marker when mouse is over field
+  if game.point_in_rect(input.x, input.y, field_x, field_y, field_w, field_h) {
+    gui.fill_circle(win, input.x, input.y, 3, accent)
+  }
+
+  # Grid
+  gui.text(win, grid_ox, grid_oy - 24, "Grid (click a cell)", muted, 1)
+  for r in range(grid_rows) {
+    for c in range(grid_cols) {
+      var x = grid_ox + c * cell
+      var y = grid_oy + r * cell
+      var fill = cell_bg
+      if c == sel_col and r == sel_row {
+        fill = cell_hi
+      }
+      gui.fill_rect(win, x, y, cell - 2, cell - 2, fill)
+    }
+  }
+  gui.stroke_rect(win, grid_ox - 1, grid_oy - 1, grid_cols * cell + 1, grid_rows * cell + 1, 0xffffff)
+
+  if sel_col >= 0 {
+    var idx = game.cell_index(grid_cols, sel_col, sel_row)
+    var neigh = game.neighbors(grid_cols, grid_rows, idx)
+    gui.text(win, grid_ox, grid_oy + grid_rows * cell + 16, "Cell " + str(sel_col) + "," + str(sel_row) + "  idx " + str(idx), ink, 1)
+    gui.text(win, grid_ox, grid_oy + grid_rows * cell + 36, "Neighbors " + str(len(neigh)), muted, 1)
+  } else {
+    gui.text(win, grid_ox, grid_oy + grid_rows * cell + 16, "No cell selected", muted, 1)
+  }
+
+  gui.text(win, 24, 392, "Esc: quit  |  Click field: nudge ball", muted, 1)
+
+  if game.key_pressed(win, "escape") {
+    gui.close(win)
+  } else {
+    gui.present(win)
+  }
+}
+
+print("game toolkit demo done")

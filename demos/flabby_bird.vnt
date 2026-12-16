@@ -1,0 +1,311 @@
+# Flabby Bird — VantaScript + game toolkit.
+# Space to flap / restart. Escape closes the window.
+
+import gui from "gui"
+import game from "game"
+import random from "random"
+
+# ─── playfield config ─────────────────────────────────────────────────────────
+
+var win_w = 720
+var win_h = 520
+var header_h = 44
+
+var field_x = 28
+var field_y = 56
+var field_w = 440
+var ground_h = 48
+var field_h = win_h - field_y - ground_h - 16
+
+var bird_x = field_x + 90.0
+var bird_r = 14
+var bird_hit = 12
+var gravity = 900.0
+var flap_impulse = -320.0
+var max_fall = 520.0
+
+var pipe_w = 52
+var gap_h = 140
+var scroll_speed = 160.0
+var spawn_spacing = 220.0
+var pipe_cap = 12
+
+# ─── game state ───────────────────────────────────────────────────────────────
+
+var bird_y = 0.0
+var bird_vy = 0.0
+var pipe_x = []
+var pipe_gap_y = []
+var pipe_scored = []
+var score = 0
+var status = "ready"
+var play_elapsed = 0.0
+
+func gap_min_y() {
+  return field_y + 40
+}
+
+func gap_max_y() {
+  return field_y + field_h - gap_h - 40
+}
+
+func spawn_pipe(x) {
+  var gy = random.int(gap_min_y(), gap_max_y())
+  pipe_x = pipe_x.append(float(x))
+  pipe_gap_y = pipe_gap_y.append(float(gy))
+  pipe_scored = pipe_scored.append(False)
+}
+
+func reset_game() {
+  bird_y = float(field_y + field_h / 2)
+  bird_vy = 0.0
+  pipe_x = []
+  pipe_gap_y = []
+  pipe_scored = []
+  score = 0
+  status = "ready"
+  play_elapsed = 0.0
+  spawn_pipe(field_x + field_w + 40)
+}
+
+func flap() {
+  bird_vy = flap_impulse
+  if status == "ready" {
+    status = "playing"
+  }
+}
+
+func die() {
+  status = "dead"
+}
+
+func bird_box() {
+  return {
+    x: bird_x - bird_hit,
+    y: bird_y - bird_hit,
+    w: float(bird_hit * 2),
+    h: float(bird_hit * 2)
+  }
+}
+
+func check_pipe_hit(px, gap_y) {
+  var box = bird_box()
+  var top_h = gap_y - float(field_y)
+  if top_h < 0.0 {
+    top_h = 0.0
+  }
+  if game.rects_overlap(box.x, box.y, box.w, box.h, px, float(field_y), float(pipe_w), top_h) {
+    return True
+  }
+  var bottom_y = gap_y + float(gap_h)
+  var bottom_h = float(field_y + field_h) - bottom_y
+  if bottom_h < 0.0 {
+    bottom_h = 0.0
+  }
+  if game.rects_overlap(box.x, box.y, box.w, box.h, px, bottom_y, float(pipe_w), bottom_h) {
+    return True
+  }
+  return False
+}
+
+func update_pipes(dt) {
+  var next_x = []
+  var next_gap = []
+  var next_scored = []
+  var n = len(pipe_x)
+  for i in range(n) {
+    var px = pipe_x[i] - scroll_speed * dt
+    var gy = pipe_gap_y[i]
+    var scored = pipe_scored[i]
+
+    if px + float(pipe_w) < float(field_x) {
+      continue
+    }
+
+    if not scored {
+      if bird_x > px + float(pipe_w) {
+        scored = True
+        score = score + 1
+      }
+    }
+
+    if check_pipe_hit(px, gy) {
+      die()
+    }
+
+    next_x = next_x.append(px)
+    next_gap = next_gap.append(gy)
+    next_scored = next_scored.append(scored)
+  }
+
+  pipe_x = next_x
+  pipe_gap_y = next_gap
+  pipe_scored = next_scored
+
+  if len(pipe_x) == 0 {
+    spawn_pipe(field_x + field_w + 40)
+  } else {
+    var last = pipe_x[len(pipe_x) - 1]
+    if last < float(field_x + field_w) - spawn_spacing {
+      if len(pipe_x) < pipe_cap {
+        spawn_pipe(field_x + field_w + 20)
+      }
+    }
+  }
+}
+
+func update_bird(dt) {
+  bird_vy = bird_vy + gravity * dt
+  if bird_vy > max_fall {
+    bird_vy = max_fall
+  }
+  bird_y = bird_y + bird_vy * dt
+
+  var ceil_y = float(field_y) + float(bird_hit)
+  var floor_y = float(field_y + field_h) - float(bird_hit)
+  if bird_y < ceil_y {
+    bird_y = ceil_y
+    die()
+  }
+  if bird_y > floor_y {
+    bird_y = floor_y
+    die()
+  }
+}
+
+# ─── GUI ──────────────────────────────────────────────────────────────────────
+
+var win = gui.window({
+  title: "Vanta Flabby Bird",
+  width: win_w,
+  height: win_h
+})
+
+var clock = game.clock()
+
+var bg = 0x1b1f2a
+var panel = 0x252b3a
+var sky = 0x87ceeb
+var ground = 0xd4a017
+var ground_dark = 0xb8860b
+var pipe_color = 0x22c55e
+var pipe_edge = 0x16a34a
+var bird_color = 0xfbbf24
+var bird_beak = 0xf97316
+var accent = 0xf59e0b
+var muted = 0x9aa3b5
+var ink = 0xffffff
+var danger = 0xef4444
+
+reset_game()
+
+while gui.is_open(win) {
+  gui.frame(win)
+  var dt = game.dt(clock)
+  if dt > 0.05 {
+    dt = 0.05
+  }
+
+  if status == "dead" {
+    if game.key_pressed(win, "space") or game.key_pressed(win, "r") {
+      reset_game()
+    }
+  } else {
+    if game.key_pressed(win, "space") {
+      flap()
+    }
+  }
+
+  if status == "playing" {
+    play_elapsed = play_elapsed + dt
+    update_bird(dt)
+    if status == "playing" {
+      update_pipes(dt)
+    }
+  }
+
+  gui.clear(win, bg)
+
+  # Header
+  gui.fill_rect(win, 0, 0, win_w, header_h, panel)
+  gui.text(win, 28, 14, "FLABBY BIRD", ink, 2)
+  gui.text(win, 280, 16, "Score " + str(score), accent, 1)
+  gui.text(win, 400, 16, "Time " + game.format_time(play_elapsed), muted, 1)
+
+  if status == "ready" {
+    gui.text(win, 540, 16, "Press Space", muted, 1)
+  }
+  if status == "playing" {
+    gui.text(win, 540, 16, "Playing", muted, 1)
+  }
+  if status == "dead" {
+    gui.text(win, 540, 16, "GAME OVER", danger, 1)
+  }
+
+  # Playfield chrome
+  gui.fill_rect(win, field_x - 4, field_y - 4, field_w + 8, field_h + ground_h + 8, panel)
+  gui.fill_rect(win, field_x, field_y, field_w, field_h, sky)
+
+  # Pipes
+  for i in range(len(pipe_x)) {
+    var px = int(pipe_x[i])
+    var gy = int(pipe_gap_y[i])
+    var top_h = gy - field_y
+    if top_h > 0 {
+      gui.fill_rect(win, px, field_y, pipe_w, top_h, pipe_color)
+      gui.stroke_rect(win, px, field_y, pipe_w, top_h, pipe_edge)
+      # Cap on lower edge of top pipe
+      gui.fill_rect(win, px - 4, gy - 14, pipe_w + 8, 14, pipe_color)
+      gui.stroke_rect(win, px - 4, gy - 14, pipe_w + 8, 14, pipe_edge)
+    }
+    var bottom_y = gy + gap_h
+    var bottom_h = field_y + field_h - bottom_y
+    if bottom_h > 0 {
+      gui.fill_rect(win, px, bottom_y, pipe_w, bottom_h, pipe_color)
+      gui.stroke_rect(win, px, bottom_y, pipe_w, bottom_h, pipe_edge)
+      gui.fill_rect(win, px - 4, bottom_y, pipe_w + 8, 14, pipe_color)
+      gui.stroke_rect(win, px - 4, bottom_y, pipe_w + 8, 14, pipe_edge)
+    }
+  }
+
+  # Ground
+  gui.fill_rect(win, field_x, field_y + field_h, field_w, ground_h, ground)
+  gui.fill_rect(win, field_x, field_y + field_h, field_w, 6, ground_dark)
+
+  # Bird
+  gui.fill_circle(win, int(bird_x), int(bird_y), bird_r, bird_color)
+  gui.fill_circle(win, int(bird_x) + 6, int(bird_y) - 2, 3, ink)
+  gui.fill_rect(win, int(bird_x) + 8, int(bird_y) + 2, 8, 4, bird_beak)
+
+  gui.stroke_rect(win, field_x - 1, field_y - 1, field_w + 2, field_h + ground_h + 2, 0xffffff)
+
+  # Side panel
+  var info_x = field_x + field_w + 28
+  gui.text(win, info_x, 70, "Controls", ink, 2)
+  gui.text(win, info_x, 110, "Space: flap", muted, 1)
+  gui.text(win, info_x, 132, "Space / R: restart", muted, 1)
+  gui.text(win, info_x, 154, "Esc: quit", muted, 1)
+
+  gui.text(win, info_x, 210, "Tips", ink, 1)
+  gui.text(win, info_x, 238, "Fly through gaps.", muted, 1)
+  gui.text(win, info_x, 260, "Don't hit pipes", muted, 1)
+  gui.text(win, info_x, 282, "or the ground.", muted, 1)
+
+  if status == "ready" {
+    gui.text(win, info_x, 340, "Ready when", accent, 1)
+    gui.text(win, info_x, 362, "you are!", accent, 1)
+  }
+  if status == "dead" {
+    gui.text(win, info_x, 340, "Press Space", danger, 1)
+  }
+
+  gui.text(win, info_x, 440, "gui + game toolkit", 0x667085, 1)
+
+  if game.key_pressed(win, "escape") {
+    gui.close(win)
+  } else {
+    gui.present(win)
+  }
+}
+
+print("thanks for playing flabby bird")

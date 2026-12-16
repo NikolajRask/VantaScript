@@ -38,10 +38,10 @@ function findStdlibAliases(document) {
 
   // `import name from "math"` (no `as`) → whole module bound as `name`
   const whole =
-    /\bimport\s+([A-Za-z_][\w]*)\s+from\s+["'](math|random|time|json|fetch|test|gui|chess|graph|rest|sqlite|fs|stats)(?:\.vnt)?["'](?!\s+as\b)/g;
+    /\bimport\s+([A-Za-z_][\w]*)\s+from\s+["'](math|random|time|json|fetch|test|gui|game|chess|graph|rest|sqlite|fs|stats|os|path|regex|csv)(?:\.vnt)?["'](?!\s+as\b)/g;
   // `import * from "math" as alias`
   const star =
-    /\bimport\s+\*\s+from\s+["'](math|random|time|json|fetch|test|gui|chess|graph|rest|sqlite|fs|stats)(?:\.vnt)?["']\s+as\s+([A-Za-z_][\w]*)/g;
+    /\bimport\s+\*\s+from\s+["'](math|random|time|json|fetch|test|gui|game|chess|graph|rest|sqlite|fs|stats|os|path|regex|csv)(?:\.vnt)?["']\s+as\s+([A-Za-z_][\w]*)/g;
 
   let m;
   while ((m = whole.exec(text)) !== null) {
@@ -59,12 +59,19 @@ function findStdlibAliases(document) {
   if (!aliases.has("fetch")) aliases.set("fetch", "fetch");
   if (!aliases.has("test")) aliases.set("test", "test");
   if (!aliases.has("gui")) aliases.set("gui", "gui");
+  if (!aliases.has("game")) aliases.set("game", "game");
   if (!aliases.has("chess")) aliases.set("chess", "chess");
   if (!aliases.has("graph")) aliases.set("graph", "graph");
   if (!aliases.has("rest")) aliases.set("rest", "rest");
   if (!aliases.has("sqlite")) aliases.set("sqlite", "sqlite");
   if (!aliases.has("fs")) aliases.set("fs", "fs");
   if (!aliases.has("stats")) aliases.set("stats", "stats");
+  if (!aliases.has("os")) aliases.set("os", "os");
+  if (!aliases.has("path")) aliases.set("path", "path");
+  if (!aliases.has("regex")) aliases.set("regex", "regex");
+  if (!aliases.has("csv")) aliases.set("csv", "csv");
+  if (!aliases.has("base64")) aliases.set("base64", "base64");
+  if (!aliases.has("hash")) aliases.set("hash", "hash");
 
   return aliases;
 }
@@ -163,6 +170,54 @@ function findVantacBinary() {
   // Fall back to PATH lookup via spawning `vantac` directly.
   resolvedVantacPath = configured || "vantac";
   return resolvedVantacPath;
+}
+
+/**
+ * Quote a path for the integrated terminal shell.
+ * @param {string} value
+ * @returns {string}
+ */
+function shellQuote(value) {
+  return `"${String(value).replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * Run a .vnt file via `vantac` in the integrated terminal.
+ * @param {vscode.Uri | undefined} uri
+ */
+async function runFile(uri) {
+  const target = uri || vscode.window.activeTextEditor?.document.uri;
+  if (!target) {
+    vscode.window.showErrorMessage("VantaScript: no file to run.");
+    return;
+  }
+
+  const doc = vscode.workspace.textDocuments.find(
+    (d) => d.uri.toString() === target.toString()
+  );
+  if (doc && doc.isDirty) {
+    await doc.save();
+  }
+
+  const binary = findVantacBinary();
+  if (!binary) {
+    vscode.window.showErrorMessage(
+      "VantaScript: vantac binary not found. Set vantascript.vantacPath or build target/debug/vantac."
+    );
+    return;
+  }
+
+  const cmd = `${shellQuote(binary)} ${shellQuote(target.fsPath)}`;
+  const folder = vscode.workspace.getWorkspaceFolder(target);
+  const existing = vscode.window.terminals.find((t) => t.name === "VantaScript");
+  const term =
+    existing ||
+    vscode.window.createTerminal({
+      name: "VantaScript",
+      cwd: folder?.uri.fsPath,
+    });
+  term.show(true);
+  term.sendText(cmd);
 }
 
 /**
@@ -310,7 +365,7 @@ function activate(context) {
           return undefined;
         }
 
-        return ["math", "random", "time", "json", "fetch", "test", "gui", "chess", "graph", "rest", "sqlite", "fs", "stats"].map((name) => {
+        return ["math", "random", "time", "json", "fetch", "test", "gui", "game", "chess", "graph", "rest", "sqlite", "fs", "stats", "os", "path", "regex", "csv", "base64", "hash"].map((name) => {
           const item = new vscode.CompletionItem(
             name,
             vscode.CompletionItemKind.Module
@@ -324,12 +379,19 @@ function activate(context) {
             fetch: "Native fetch module — HTTP/HTTPS requests",
             test: "Native test module — soft checks and hard asserts",
             gui: "Native gui module — immediate-mode window UI",
+            game: "Native game module — timing, input edges, grid and 2D helpers",
             chess: "Native chess module — rules engine for hotseat play",
             graph: "Native graph module — matplotlib-style plotting",
             rest: "Native rest module — Express-style HTTP server",
             sqlite: "Native sqlite module — SQLite database access",
             fs: "Native fs module — create, read, update, delete, list files and folders",
             stats: "Native stats module — descriptive stats, distributions, and hypothesis tests",
+            os: "Native os module — cwd, env, args, exit, platform helpers",
+            path: "Native path module — join, basename, dirname, normalize, abs",
+            regex: "Native regex module — test, find, findall, replace, split",
+            csv: "Native csv module — parse, stringify, and validate CSV text",
+            base64: "Native base64 module — encode and decode (standard + URL-safe)",
+            hash: "Native hash module — sha256, md5, and file checksums",
           };
           item.documentation = new vscode.MarkdownString(docs[name]);
           item.insertText = name;
@@ -344,6 +406,7 @@ function activate(context) {
   context.subscriptions.push(
     memberProvider,
     importProvider,
+    vscode.commands.registerCommand("vantascript.runFile", runFile),
     vscode.workspace.onDidOpenTextDocument((doc) => {
       if (doc.languageId === "vantascript") scheduleDiagnostics(doc);
     }),

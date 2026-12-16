@@ -1,7 +1,7 @@
 {
   "name": "vantascript",
   "displayName": "VantaScript",
-  "description": "Syntax highlighting, type diagnostics, IntelliSense for math/random/time, and icons for VantaScript (.vnt)",
+  "description": "Syntax highlighting, type diagnostics, Run File, IntelliSense for math/random/time, and icons for VantaScript (.vnt)",
   "version": "0.6.2",
   "publisher": "vantascript",
   "engines": {
@@ -13,7 +13,8 @@
     "Snippets"
   ],
   "activationEvents": [
-    "onLanguage:vantascript"
+    "onLanguage:vantascript",
+    "onCommand:vantascript.runFile"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -32,6 +33,45 @@
         }
       }
     },
+    "commands": [
+      {
+        "command": "vantascript.runFile",
+        "title": "Run File",
+        "category": "VantaScript",
+        "icon": "$(play)"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "vantascript.runFile",
+          "when": "resourceLangId == vantascript && !isInDiffEditor",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "vantascript.runFile",
+          "when": "resourceLangId == vantascript",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "vantascript.runFile",
+          "when": "resourceExtname == .vnt",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "vantascript.runFile",
+        "key": "ctrl+f5",
+        "mac": "cmd+f5",
+        "when": "resourceLangId == vantascript"
+      }
+    ],
     "languages": [
       {
         "id": "vantascript",

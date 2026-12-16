@@ -1,0 +1,290 @@
+# Snake — VantaScript + game toolkit.
+# Arrows / WASD to steer. Space or R to restart. Escape closes the window.
+
+import gui from "gui"
+import game from "game"
+import random from "random"
+
+# ─── board config ─────────────────────────────────────────────────────────────
+
+var cols = 20
+var rows = 16
+var cell = 28
+var total = 320
+
+var base_step = 0.12
+var min_step = 0.05
+
+# ─── game state ───────────────────────────────────────────────────────────────
+
+var body = []
+var dx = 1
+var dy = 0
+var next_dx = 1
+var next_dy = 0
+var food = 0
+var score = 0
+var status = "ready"
+var tick_acc = 0.0
+var play_elapsed = 0.0
+
+func step_interval() {
+  var s = base_step - score * 0.004
+  if s < min_step {
+    return min_step
+  }
+  return s
+}
+
+func spawn_food() {
+  var open_cells = []
+  for i in range(total) {
+    if not body.contains(i) {
+      open_cells = open_cells.append(i)
+    }
+  }
+  if len(open_cells) == 0 {
+    food = -1
+    return
+  }
+  food = random.choice(open_cells)
+}
+
+func reset_game() {
+  var mid_c = cols / 2
+  var mid_r = rows / 2
+  var h = game.cell_index(cols, mid_c, mid_r)
+  body = [
+    h,
+    game.cell_index(cols, mid_c - 1, mid_r),
+    game.cell_index(cols, mid_c - 2, mid_r)
+  ]
+  dx = 1
+  dy = 0
+  next_dx = 1
+  next_dy = 0
+  score = 0
+  status = "ready"
+  tick_acc = 0.0
+  play_elapsed = 0.0
+  spawn_food()
+}
+
+func try_set_dir(ndx, ndy) {
+  # Reject 180° reversal relative to the direction currently in effect.
+  if ndx == -dx and ndy == -dy {
+    return
+  }
+  next_dx = ndx
+  next_dy = ndy
+  if status == "ready" {
+    status = "playing"
+  }
+}
+
+func step_snake() {
+  dx = next_dx
+  dy = next_dy
+
+  var head = body[0]
+  var hc = game.cell_col(cols, head)
+  var hr = game.cell_row(cols, head)
+  var nc = hc + dx
+  var nr = hr + dy
+
+  if not game.on_board(cols, rows, nc, nr) {
+    status = "dead"
+    return
+  }
+
+  var new_head = game.cell_index(cols, nc, nr)
+  var growing = new_head == food
+
+  # Self-hit: when not growing, the tail vacates this tick.
+  var hit = False
+  var limit = len(body)
+  if not growing {
+    limit = limit - 1
+  }
+  for i in range(limit) {
+    if body[i] == new_head {
+      hit = True
+    }
+  }
+  if hit {
+    status = "dead"
+    return
+  }
+
+  body = body.prepend(new_head)
+  if growing {
+    score = score + 1
+    spawn_food()
+    if food < 0 {
+      status = "won"
+    }
+  } else {
+    body = body.remove_at(len(body) - 1)
+  }
+}
+
+# ─── GUI ──────────────────────────────────────────────────────────────────────
+
+var win = gui.window({
+  title: "Vanta Snake",
+  width: 720,
+  height: 520
+})
+
+var clock = game.clock()
+
+var origin_x = 28
+var origin_y = 56
+
+var bg = 0x1b1f2a
+var panel = 0x252b3a
+var board_bg = 0x141821
+var cell_bg = 0x1e2533
+var snake_body = 0x22c55e
+var snake_head = 0x4ade80
+var food_color = 0xf43f5e
+var accent = 0xf59e0b
+var muted = 0x9aa3b5
+var ink = 0xffffff
+var danger = 0xef4444
+var ok = 0x22c55e
+
+reset_game()
+
+while gui.is_open(win) {
+  gui.frame(win)
+  var dt = game.dt(clock)
+  if dt > 0.05 {
+    dt = 0.05
+  }
+
+  # Direction (edge-triggered so each press queues one turn)
+  if game.key_pressed(win, "left") or game.key_pressed(win, "a") {
+    try_set_dir(-1, 0)
+  }
+  if game.key_pressed(win, "right") or game.key_pressed(win, "d") {
+    try_set_dir(1, 0)
+  }
+  if game.key_pressed(win, "up") or game.key_pressed(win, "w") {
+    try_set_dir(0, -1)
+  }
+  if game.key_pressed(win, "down") or game.key_pressed(win, "s") {
+    try_set_dir(0, 1)
+  }
+
+  if status == "dead" or status == "won" {
+    if game.key_pressed(win, "space") or game.key_pressed(win, "r") {
+      reset_game()
+    }
+  }
+
+  if status == "playing" {
+    play_elapsed = play_elapsed + dt
+    tick_acc = tick_acc + dt
+    var interval = step_interval()
+    while tick_acc >= interval and status == "playing" {
+      tick_acc = tick_acc - interval
+      step_snake()
+      interval = step_interval()
+    }
+  }
+
+  gui.clear(win, bg)
+
+  var board_w = cols * cell
+  var board_h = rows * cell
+
+  # Header
+  gui.fill_rect(win, 0, 0, 720, 44, panel)
+  gui.text(win, 28, 14, "SNAKE", ink, 2)
+  gui.text(win, 200, 16, "Score " + str(score), accent, 1)
+  gui.text(win, 340, 16, "Time " + game.format_time(play_elapsed), muted, 1)
+
+  if status == "ready" {
+    gui.text(win, 500, 16, "Press a key", muted, 1)
+  }
+  if status == "playing" {
+    gui.text(win, 500, 16, "Playing", muted, 1)
+  }
+  if status == "dead" {
+    gui.text(win, 500, 16, "GAME OVER", danger, 1)
+  }
+  if status == "won" {
+    gui.text(win, 500, 16, "YOU WIN", ok, 1)
+  }
+
+  # Board
+  gui.fill_rect(win, origin_x - 4, origin_y - 4, board_w + 8, board_h + 8, panel)
+  gui.fill_rect(win, origin_x, origin_y, board_w, board_h, board_bg)
+
+  for r in range(rows) {
+    for c in range(cols) {
+      var x = origin_x + c * cell
+      var y = origin_y + r * cell
+      gui.fill_rect(win, x, y, cell - 1, cell - 1, cell_bg)
+    }
+  }
+
+  # Food
+  if food >= 0 {
+    var fc = game.cell_col(cols, food)
+    var fr = game.cell_row(cols, food)
+    var fx = origin_x + fc * cell
+    var fy = origin_y + fr * cell
+    var food_r = cell / 3
+    if food_r < 4 {
+      food_r = 4
+    }
+    gui.fill_circle(win, fx + cell / 2, fy + cell / 2, food_r, food_color)
+  }
+
+  # Snake
+  for i in range(len(body)) {
+    var bi = body[i]
+    var bc = game.cell_col(cols, bi)
+    var br = game.cell_row(cols, bi)
+    var bx = origin_x + bc * cell
+    var by = origin_y + br * cell
+    var col = snake_body
+    if i == 0 {
+      col = snake_head
+    }
+    gui.fill_rect(win, bx + 1, by + 1, cell - 3, cell - 3, col)
+  }
+
+  gui.stroke_rect(win, origin_x - 1, origin_y - 1, board_w + 2, board_h + 2, 0xffffff)
+
+  # Side panel
+  var info_x = origin_x + board_w + 28
+  gui.text(win, info_x, 70, "Controls", ink, 2)
+  gui.text(win, info_x, 110, "Arrows / WASD", muted, 1)
+  gui.text(win, info_x, 132, "Space / R: restart", muted, 1)
+  gui.text(win, info_x, 154, "Esc: quit", muted, 1)
+
+  gui.text(win, info_x, 210, "Tips", ink, 1)
+  gui.text(win, info_x, 238, "Eat the red dots.", muted, 1)
+  gui.text(win, info_x, 260, "Don't hit walls", muted, 1)
+  gui.text(win, info_x, 282, "or yourself.", muted, 1)
+
+  if status == "dead" {
+    gui.text(win, info_x, 340, "Press Space", danger, 1)
+  }
+  if status == "won" {
+    gui.text(win, info_x, 340, "Board cleared!", ok, 1)
+  }
+
+  gui.text(win, info_x, 440, "gui + game toolkit", 0x667085, 1)
+
+  if game.key_pressed(win, "escape") {
+    gui.close(win)
+  } else {
+    gui.present(win)
+  }
+}
+
+print("thanks for playing snake")

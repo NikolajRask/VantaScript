@@ -1,0 +1,24 @@
+# Native stdlib module `base64` (implemented by the runtime).
+# Import:
+#   import base64 from "base64"
+#   import * from "base64" as base64
+#
+# Encode/decode UTF-8 strings as Base64.
+#
+# base64.encode(text: string) -> string
+#   standard Base64 with padding
+#
+# base64.decode(text: string) -> string
+#   standard Base64 → UTF-8 string (errors on invalid input / non-UTF-8)
+#
+# base64.url_encode(text: string) -> string
+#   URL-safe alphabet, no padding
+#
+# base64.url_decode(text: string) -> string
+#   URL-safe → UTF-8 string
+#
+# Example:
+#   import base64 from "base64"
+#   print(base64.encode("hello"))
+#   print(base64.decode("aGVsbG8="))
+#   print(base64.url_encode("hello?"))

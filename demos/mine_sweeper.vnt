@@ -1,8 +1,9 @@
-# Minesweeper — pure VantaScript.
+# Minesweeper — VantaScript + game toolkit.
 # Left click: reveal. Right click: flag / unflag.
 # First click is always safe. Escape closes the window.
 
 import gui from "gui"
+import game from "game"
 import random from "random"
 import time from "time"
 
@@ -13,68 +14,31 @@ var rows = 9
 var mine_count = 10
 var total = 81
 
-func cell_index(c, r) {
-  return r * cols + c
-}
-
-func col_of(i) {
-  return i % cols
-}
-
-func row_of(i) {
-  return i / cols
-}
-
-func on_board(c, r) {
-  if c < 0 { return False }
-  if r < 0 { return False }
-  if c >= cols { return False }
-  if r >= rows { return False }
-  return True
-}
-
 func set_at(arr, i, value) {
   return arr.remove_at(i).insert(i, value)
 }
 
-func bools(n, value) {
-  var out = []
-  for i in range(n) {
-    out = out.append(value)
-  }
-  return out
-}
-
-func zeros(n) {
-  var out = []
-  for i in range(n) {
-    out = out.append(0)
-  }
-  return out
-}
-
 # ─── game state ───────────────────────────────────────────────────────────────
 
-var mines = bools(total, False)
-var revealed = bools(total, False)
-var flagged = bools(total, False)
-var adjacent = zeros(total)
+var mines = game.fill(total, False)
+var revealed = game.fill(total, False)
+var flagged = game.fill(total, False)
+var adjacent = game.fill(total, 0)
 var status = "ready"
 var flags_left = mine_count
 var started_at = 0.0
 var elapsed = 0
 var mines_placed = False
-var prev_right = False
 
 func reset_board(new_cols, new_rows, new_mines) {
   cols = new_cols
   rows = new_rows
   mine_count = new_mines
   total = cols * rows
-  mines = bools(total, False)
-  revealed = bools(total, False)
-  flagged = bools(total, False)
-  adjacent = zeros(total)
+  mines = game.fill(total, False)
+  revealed = game.fill(total, False)
+  flagged = game.fill(total, False)
+  adjacent = game.fill(total, 0)
   status = "ready"
   flags_left = mine_count
   started_at = 0.0
@@ -82,31 +46,11 @@ func reset_board(new_cols, new_rows, new_mines) {
   mines_placed = False
 }
 
-func neighbor_indices(i) {
-  var c = col_of(i)
-  var r = row_of(i)
-  var out = []
-  for dc in range(-1, 2) {
-    for dr in range(-1, 2) {
-      if dc == 0 and dr == 0 {
-        # skip self
-      } else {
-        var nc = c + dc
-        var nr = r + dr
-        if on_board(nc, nr) {
-          out = out.append(cell_index(nc, nr))
-        }
-      }
-    }
-  }
-  return out
-}
-
 func recompute_adjacent() {
-  adjacent = zeros(total)
+  adjacent = game.fill(total, 0)
   for i in range(total) {
     if mines[i] {
-      var neigh = neighbor_indices(i)
+      var neigh = game.neighbors(cols, rows, i)
       for j in range(len(neigh)) {
         var n = neigh[j]
         adjacent = set_at(adjacent, n, adjacent[n] + 1)
@@ -117,7 +61,7 @@ func recompute_adjacent() {
 
 func place_mines(safe_i) {
   var candidates = []
-  var safe_neighbors = neighbor_indices(safe_i)
+  var safe_neighbors = game.neighbors(cols, rows, safe_i)
   for i in range(total) {
     var blocked = False
     if i == safe_i {
@@ -138,7 +82,7 @@ func place_mines(safe_i) {
   }
 
   var picked = random.sample(candidates, need)
-  mines = bools(total, False)
+  mines = game.fill(total, False)
   for i in range(len(picked)) {
     mines = set_at(mines, picked[i], True)
   }
@@ -211,7 +155,7 @@ func reveal_cell(i) {
         } else {
           revealed = set_at(revealed, cur, True)
           if adjacent[cur] == 0 {
-            var neigh = neighbor_indices(cur)
+            var neigh = game.neighbors(cols, rows, cur)
             for k in range(len(neigh)) {
               var n = neigh[k]
               if not revealed[n] {
@@ -256,21 +200,6 @@ func number_color(n) {
   return 0xffffff
 }
 
-func pad2(n) {
-  if n < 10 {
-    return "0" + str(n)
-  }
-  return str(n)
-}
-
-func format_time(secs) {
-  if secs < 0 { secs = 0 }
-  if secs > 999 { secs = 999 }
-  var m = secs / 60
-  var s = secs - m * 60
-  return pad2(m) + ":" + pad2(s)
-}
-
 # ─── GUI ──────────────────────────────────────────────────────────────────────
 
 var win = gui.window({
@@ -288,7 +217,6 @@ var panel = 0x252b3a
 var hidden = 0x3b455c
 var hidden_hi = 0x4a556e
 var open_bg = 0xd6d9e2
-var grid_line = 0x1b1f2a
 var accent = 0xf59e0b
 var danger = 0xef4444
 var ok = 0x22c55e
@@ -305,37 +233,29 @@ while gui.is_open(win) {
     elapsed = int(time.now() - started_at)
   }
 
-  var mouse = gui.mouse(win)
-  var right_clicked = False
-  if mouse.right and not prev_right {
-    right_clicked = True
-  }
-  prev_right = mouse.right
-
-  var board_w = cols * cell
-  var board_h = rows * cell
-  var mx = mouse.x - origin_x
-  var my = mouse.y - origin_y
-  var over_board = mx >= 0 and my >= 0 and mx < board_w and my < board_h
+  var input = game.input(win)
+  var hit = game.hit_cell(input.x, input.y, origin_x, origin_y, cell, cell, cols, rows)
+  var over_board = hit != null
 
   if over_board and (status == "ready" or status == "playing") {
-    var c = mx / cell
-    var r = my / cell
-    var i = cell_index(c, r)
+    var i = game.cell_index(cols, hit.col, hit.row)
 
-    if mouse.clicked {
+    if input.left_pressed {
       reveal_cell(i)
     }
-    if right_clicked {
+    if input.right_pressed {
       toggle_flag(i)
     }
   }
+
+  var board_w = cols * cell
+  var board_h = rows * cell
 
   # Header bar
   gui.fill_rect(win, 0, 0, 720, 44, panel)
   gui.text(win, 28, 14, "MINESWEEPER", ink, 2)
   gui.text(win, 280, 16, "Flags " + str(flags_left), accent, 1)
-  gui.text(win, 400, 16, "Time " + format_time(elapsed), muted, 1)
+  gui.text(win, 400, 16, "Time " + game.format_time(elapsed), muted, 1)
 
   if status == "won" {
     gui.text(win, 540, 16, "YOU WIN", ok, 1)
@@ -355,7 +275,7 @@ while gui.is_open(win) {
 
   for r in range(rows) {
     for c in range(cols) {
-      var i = cell_index(c, r)
+      var i = game.cell_index(cols, c, r)
       var x = origin_x + c * cell
       var y = origin_y + r * cell
 
@@ -378,7 +298,7 @@ while gui.is_open(win) {
         }
       } else {
         var tile = hidden
-        if over_board and mx / cell == c and my / cell == r {
+        if over_board and hit.col == c and hit.row == r {
           tile = hidden_hi
         }
         gui.fill_rect(win, x, y, cell - 1, cell - 1, tile)
@@ -426,9 +346,9 @@ while gui.is_open(win) {
     reset_board(cols, rows, mine_count)
   }
 
-  gui.text(win, info_x, 440, "Pure VantaScript", 0x667085, 1)
+  gui.text(win, info_x, 440, "gui + game toolkit", 0x667085, 1)
 
-  if gui.key_down(win, "escape") {
+  if game.key_pressed(win, "escape") {
     gui.close(win)
   } else {
     gui.present(win)
@@ -436,3 +356,4 @@ while gui.is_open(win) {
 }
 
 print("thanks for sweeping")
+

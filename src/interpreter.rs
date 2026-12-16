@@ -255,12 +255,19 @@ enum NativeModule {
     Fetch,
     Test,
     Gui,
+    Game,
     Chess,
     Graph,
     Rest,
     Sqlite,
     Fs,
     Stats,
+    Os,
+    Path,
+    Regex,
+    Csv,
+    Base64,
+    Hash,
 }
 
 #[derive(Debug, Clone)]
@@ -374,6 +381,17 @@ impl ModuleData {
         }
     }
 
+    fn native_game() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_game::game_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Game),
+        }
+    }
+
     fn native_chess() -> Self {
         Self {
             functions: HashMap::new(),
@@ -439,6 +457,72 @@ impl ModuleData {
             native: Some(NativeModule::Stats),
         }
     }
+
+    fn native_os() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_os::os_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Os),
+        }
+    }
+
+    fn native_path() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_path::path_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Path),
+        }
+    }
+
+    fn native_regex() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_regex::regex_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Regex),
+        }
+    }
+
+    fn native_csv() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_csv::csv_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Csv),
+        }
+    }
+
+    fn native_base64() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_base64::base64_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Base64),
+        }
+    }
+
+    fn native_hash() -> Self {
+        Self {
+            functions: HashMap::new(),
+            globals: HashMap::new(),
+            export_filter: ExportFilter::None,
+            explicit_exports: crate::stdlib_hash::hash_export_set(),
+            status: ModuleStatus::Ready,
+            native: Some(NativeModule::Hash),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -468,6 +552,8 @@ pub struct Interpreter<W: Write> {
     /// Blueprint name whose method body is currently executing (for private access).
     method_blueprint: Option<String>,
     rng: Rc<RefCell<crate::stdlib_random::Rng>>,
+    /// Script argv after the `.vnt` path (for `os.args()`).
+    script_args: Rc<Vec<String>>,
     function_depth: usize,
     loop_depth: usize,
     file_path: PathBuf,
@@ -498,6 +584,12 @@ impl<W: Write> Interpreter<W> {
         Self::with_io_and_path(out, default_stdin(), file_path)
     }
 
+    pub fn with_writer_path_and_args(out: W, file_path: PathBuf, args: Vec<String>) -> Self {
+        let mut interp = Self::with_io_and_path(out, default_stdin(), file_path);
+        interp.script_args = Rc::new(args);
+        interp
+    }
+
     pub fn with_io<R: BufRead + 'static>(out: W, input: R) -> Self {
         Self::with_io_and_path(out, input, PathBuf::from("<memory>"))
     }
@@ -516,6 +608,7 @@ impl<W: Write> Interpreter<W> {
             type_aliases: HashMap::new(),
             method_blueprint: None,
             rng: Rc::new(RefCell::new(crate::stdlib_random::Rng::default())),
+            script_args: Rc::new(Vec::new()),
             function_depth: 0,
             loop_depth: 0,
             file_path,
@@ -2588,6 +2681,8 @@ impl<W: Write> Interpreter<W> {
                         && crate::stdlib_test::is_test_function(field)
                     || matches!(module.native, Some(NativeModule::Gui))
                         && crate::stdlib_gui::is_gui_function(field)
+                    || matches!(module.native, Some(NativeModule::Game))
+                        && crate::stdlib_game::is_game_function(field)
                     || matches!(module.native, Some(NativeModule::Chess))
                         && crate::stdlib_chess::is_chess_function(field)
                     || matches!(module.native, Some(NativeModule::Graph))
@@ -2600,6 +2695,18 @@ impl<W: Write> Interpreter<W> {
                         && crate::stdlib_fs::is_fs_function(field)
                     || matches!(module.native, Some(NativeModule::Stats))
                         && crate::stdlib_stats::is_stats_function(field)
+                    || matches!(module.native, Some(NativeModule::Os))
+                        && crate::stdlib_os::is_os_function(field)
+                    || matches!(module.native, Some(NativeModule::Path))
+                        && crate::stdlib_path::is_path_function(field)
+                    || matches!(module.native, Some(NativeModule::Regex))
+                        && crate::stdlib_regex::is_regex_function(field)
+                    || matches!(module.native, Some(NativeModule::Csv))
+                        && crate::stdlib_csv::is_csv_function(field)
+                    || matches!(module.native, Some(NativeModule::Base64))
+                        && crate::stdlib_base64::is_base64_function(field)
+                    || matches!(module.native, Some(NativeModule::Hash))
+                        && crate::stdlib_hash::is_hash_function(field)
                 {
                     return Err(VantaError::new(
                         format!("`{field}` is a function; call it with `()`"),
@@ -2842,6 +2949,14 @@ impl<W: Write> Interpreter<W> {
             return crate::stdlib_gui::call_gui(field, &values);
         }
 
+        if let Some(NativeModule::Game) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_game::call_game(field, &values);
+        }
+
         if let Some(NativeModule::Chess) = native {
             let mut values = Vec::with_capacity(args.len());
             for arg in args {
@@ -2902,6 +3017,54 @@ impl<W: Write> Interpreter<W> {
                 field,
                 &values,
             );
+        }
+
+        if let Some(NativeModule::Os) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_os::call_os(field, &values, &self.script_args);
+        }
+
+        if let Some(NativeModule::Path) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_path::call_path(field, &values);
+        }
+
+        if let Some(NativeModule::Regex) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_regex::call_regex(field, &values);
+        }
+
+        if let Some(NativeModule::Csv) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_csv::call_csv(field, &values);
+        }
+
+        if let Some(NativeModule::Base64) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_base64::call_base64(field, &values);
+        }
+
+        if let Some(NativeModule::Hash) = native {
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.eval_expr(arg)?);
+            }
+            return crate::stdlib_hash::call_hash(field, &values, &self.file_path);
         }
 
         let function = {
@@ -3325,12 +3488,19 @@ impl<W: Write> Interpreter<W> {
             crate::stdlib_fetch::FETCH_MODULE_KEY => ModuleData::native_fetch(),
             crate::stdlib_test::TEST_MODULE_KEY => ModuleData::native_test(),
             crate::stdlib_gui::GUI_MODULE_KEY => ModuleData::native_gui(),
+            crate::stdlib_game::GAME_MODULE_KEY => ModuleData::native_game(),
             crate::stdlib_chess::CHESS_MODULE_KEY => ModuleData::native_chess(),
             crate::stdlib_graph::GRAPH_MODULE_KEY => ModuleData::native_graph(),
             crate::stdlib_rest::REST_MODULE_KEY => ModuleData::native_rest(),
             crate::stdlib_sqlite::SQLITE_MODULE_KEY => ModuleData::native_sqlite(),
             crate::stdlib_fs::FS_MODULE_KEY => ModuleData::native_fs(),
             crate::stdlib_stats::STATS_MODULE_KEY => ModuleData::native_stats(),
+            crate::stdlib_os::OS_MODULE_KEY => ModuleData::native_os(),
+            crate::stdlib_path::PATH_MODULE_KEY => ModuleData::native_path(),
+            crate::stdlib_regex::REGEX_MODULE_KEY => ModuleData::native_regex(),
+            crate::stdlib_csv::CSV_MODULE_KEY => ModuleData::native_csv(),
+            crate::stdlib_base64::BASE64_MODULE_KEY => ModuleData::native_base64(),
+            crate::stdlib_hash::HASH_MODULE_KEY => ModuleData::native_hash(),
             _ => {
                 return Err(VantaError::new(
                     format!("unknown stdlib module `{import_path}`"),
@@ -3391,6 +3561,7 @@ impl<W: Write> Interpreter<W> {
             type_aliases: HashMap::new(),
             method_blueprint: None,
             rng: Rc::clone(&self.rng),
+            script_args: Rc::clone(&self.script_args),
             function_depth: 0,
             loop_depth: 0,
             file_path: resolved.clone(),
@@ -3422,12 +3593,19 @@ fn native_stdlib_key(import_path: &str) -> Option<&'static str> {
         "fetch" => Some(crate::stdlib_fetch::FETCH_MODULE_KEY),
         "test" => Some(crate::stdlib_test::TEST_MODULE_KEY),
         "gui" => Some(crate::stdlib_gui::GUI_MODULE_KEY),
+        "game" => Some(crate::stdlib_game::GAME_MODULE_KEY),
         "chess" => Some(crate::stdlib_chess::CHESS_MODULE_KEY),
         "graph" => Some(crate::stdlib_graph::GRAPH_MODULE_KEY),
         "rest" => Some(crate::stdlib_rest::REST_MODULE_KEY),
         "sqlite" => Some(crate::stdlib_sqlite::SQLITE_MODULE_KEY),
         "fs" => Some(crate::stdlib_fs::FS_MODULE_KEY),
         "stats" => Some(crate::stdlib_stats::STATS_MODULE_KEY),
+        "os" => Some(crate::stdlib_os::OS_MODULE_KEY),
+        "path" => Some(crate::stdlib_path::PATH_MODULE_KEY),
+        "regex" => Some(crate::stdlib_regex::REGEX_MODULE_KEY),
+        "csv" => Some(crate::stdlib_csv::CSV_MODULE_KEY),
+        "base64" => Some(crate::stdlib_base64::BASE64_MODULE_KEY),
+        "hash" => Some(crate::stdlib_hash::HASH_MODULE_KEY),
         _ => None,
     }
 }
@@ -3498,12 +3676,19 @@ fn exported_names(module: &ModuleData) -> HashSet<String> {
                 | NativeModule::Fetch
                 | NativeModule::Test
                 | NativeModule::Gui
+                | NativeModule::Game
                 | NativeModule::Chess
                 | NativeModule::Graph
                 | NativeModule::Rest
                 | NativeModule::Sqlite
                 | NativeModule::Fs
-                | NativeModule::Stats,
+                | NativeModule::Stats
+                | NativeModule::Os
+                | NativeModule::Path
+                | NativeModule::Regex
+                | NativeModule::Csv
+                | NativeModule::Base64
+                | NativeModule::Hash,
         )
     ) {
         return module.explicit_exports.clone();
@@ -5642,6 +5827,264 @@ print(fs.list("file.txt"))
 "#,
         );
         assert!(run_file_err(&err_list).contains("not a folder"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn run_file_with_args(path: &std::path::Path, args: Vec<String>) -> String {
+        let source = std::fs::read_to_string(path).unwrap();
+        let mut buf = Vec::new();
+        Interpreter::with_writer_path_and_args(&mut buf, path.to_path_buf(), args)
+            .interpret(&Parser::new(Lexer::new(&source).tokenize().unwrap()).parse().unwrap())
+            .unwrap();
+        String::from_utf8(buf).unwrap()
+    }
+
+    #[test]
+    fn os_stdlib_module() {
+        let dir = std::env::temp_dir().join(format!("vanta_os_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let main = write_module(
+            &dir,
+            "main.vnt",
+            r#"
+import os from "os"
+print(os.platform())
+print(os.arch())
+print(os.sep())
+print(len(os.cwd()) > 0)
+print(len(os.home()) > 0)
+print(len(os.temp_dir()) > 0)
+print(os.env("VANTA_OS_TEST_MISSING"))
+print(os.env("VANTA_OS_TEST_MISSING", "fallback"))
+os.set_env("VANTA_OS_TEST_KEY", "hello")
+print(os.env("VANTA_OS_TEST_KEY"))
+os.unset_env("VANTA_OS_TEST_KEY")
+print(os.env("VANTA_OS_TEST_KEY"))
+print(os.args())
+"#,
+        );
+
+        let out = run_file_with_args(
+            &main,
+            vec!["alpha".into(), "beta".into()],
+        );
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[0], std::env::consts::OS);
+        assert_eq!(lines[1], std::env::consts::ARCH);
+        assert_eq!(lines[2], std::path::MAIN_SEPARATOR.to_string());
+        assert_eq!(lines[3], "True");
+        assert_eq!(lines[4], "True");
+        assert_eq!(lines[5], "True");
+        assert_eq!(lines[6], "null");
+        assert_eq!(lines[7], "fallback");
+        assert_eq!(lines[8], "hello");
+        assert_eq!(lines[9], "null");
+        assert_eq!(lines[10], "[alpha, beta]");
+
+        let chdir = write_module(
+            &dir,
+            "chdir.vnt",
+            r#"
+import os from "os"
+os.chdir(".")
+print(len(os.cwd()) > 0)
+"#,
+        );
+        assert_eq!(run_file(&chdir), "True\n");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn path_stdlib_module() {
+        let source = r#"
+import path from "path"
+print(path.join("a", "b", "c.txt"))
+print(path.basename("/tmp/c.txt"))
+print(path.dirname("/tmp/c.txt"))
+print(path.ext("c.txt"))
+print(path.stem("c.txt"))
+print(path.normalize("a/./b/../c"))
+print(path.is_abs("/tmp"))
+print(path.is_abs("tmp"))
+print(path.relative("a/b", "a/b/c/d"))
+print(path.split("/tmp/c.txt"))
+print(path.splitext("/tmp/c.txt"))
+print(path.sep())
+print(path.is_abs(path.abs(".")))
+print(path.normalize("/a/../b"))
+"#;
+        let out = run(source);
+        let lines: Vec<&str> = out.lines().collect();
+        let sep = std::path::MAIN_SEPARATOR.to_string();
+        assert_eq!(lines[0], format!("a{sep}b{sep}c.txt"));
+        assert_eq!(lines[1], "c.txt");
+        assert_eq!(lines[2], "/tmp");
+        assert_eq!(lines[3], ".txt");
+        assert_eq!(lines[4], "c");
+        assert_eq!(lines[5], format!("a{sep}c"));
+        assert_eq!(lines[6], "True");
+        assert_eq!(lines[7], "False");
+        assert_eq!(lines[8], format!("c{sep}d"));
+        assert_eq!(lines[9], "[/tmp, c.txt]");
+        assert_eq!(lines[10], "[/tmp/c, .txt]");
+        assert_eq!(lines[11], sep);
+        assert_eq!(lines[12], "True");
+        assert_eq!(lines[13], "/b");
+    }
+
+    #[test]
+    fn regex_stdlib_module() {
+        let source = r#"
+import regex from "regex"
+print(regex.test("\\d+", "abc123"))
+print(regex.test("\\d+", "abc"))
+var m = regex.find("(\\w+)@(\\w+)", "hi a@b there")
+print(m.matched)
+print(m.start)
+print(m.end)
+print(m.groups)
+print(regex.find("xyz", "nope"))
+print(regex.findall("\\w+", "one two three"))
+var hits = regex.finditer("(\\d+)", "a1 b22")
+print(len(hits))
+print(hits[0].matched)
+print(hits[1].groups)
+print(regex.replace("\\s+", "a  b  c", "_"))
+print(regex.replace("\\s+", "a  b  c", "_", 1))
+print(regex.split(",", "a,b,c"))
+print(regex.split(",", "a,b,c", 1))
+print(regex.escape("a+b?"))
+"#;
+        assert_eq!(
+            run(source),
+            "True\nFalse\na@b\n3\n6\n[a, b]\nnull\n[one, two, three]\n2\n1\n[22]\na_b_c\na_b  c\n[a, b, c]\n[a, b,c]\na\\+b\\?\n"
+        );
+
+        let err = run_err(
+            r#"
+import regex from "regex"
+regex.find("(", "x")
+"#,
+        );
+        assert!(err.contains("invalid pattern"));
+    }
+
+    #[test]
+    fn csv_stdlib_module() {
+        let source = r#"
+import csv from "csv"
+var rows = csv.parse("a,b\n1,2\n3,4")
+print(rows)
+print(csv.stringify(rows))
+var people = csv.parse("name,age\nAda,36\nBob,42", True)
+print(people[0].name)
+print(people[1].age)
+print(csv.stringify(people))
+var quoted = csv.parse("x,y\n\"hello, world\",ok")
+print(quoted[1][0])
+print(csv.valid("a,b\n1,2"))
+print(csv.valid("\"unterminated"))
+var empty_hdr = csv.parse(",age\n1,2", True)
+print(empty_hdr[0].col_0)
+print(empty_hdr[0].age)
+"#;
+        // stringify ends with a trailing newline, so print() yields a blank line after each.
+        assert_eq!(
+            run(source),
+            "[[a, b], [1, 2], [3, 4]]\na,b\n1,2\n3,4\n\nAda\n42\nage,name\n36,Ada\n42,Bob\n\nhello, world\nTrue\nTrue\n1\n2\n"
+        );
+
+        let err = run_err(
+            r#"
+import csv from "csv"
+csv.stringify(1)
+"#,
+        );
+        assert!(err.contains("csv.stringify"));
+    }
+
+    #[test]
+    fn base64_stdlib_module() {
+        let source = r#"
+import base64 from "base64"
+print(base64.encode("hello"))
+print(base64.decode("aGVsbG8="))
+print(base64.decode(base64.encode("VantaScript")))
+print(base64.url_encode("hello?"))
+print(base64.url_decode(base64.url_encode("hello?")))
+"#;
+        assert_eq!(
+            run(source),
+            "aGVsbG8=\nhello\nVantaScript\naGVsbG8_\nhello?\n"
+        );
+
+        let err = run_err(
+            r#"
+import base64 from "base64"
+base64.decode("!!!")
+"#,
+        );
+        assert!(err.contains("base64.decode"));
+    }
+
+    #[test]
+    fn hash_stdlib_module() {
+        let source = r#"
+import hash from "hash"
+print(hash.sha256("hello"))
+print(hash.md5("hello"))
+"#;
+        assert_eq!(
+            run(source),
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\n5d41402abc4b2a76b9719d911017c592\n"
+        );
+
+        let dir = std::env::temp_dir().join(format!("vanta_hash_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let main = write_module(
+            &dir,
+            "main.vnt",
+            r#"
+import hash from "hash"
+import fs from "fs"
+fs.write("note.txt", "hello")
+print(hash.file_hash("note.txt"))
+print(hash.file_hash("note.txt", "md5"))
+print(hash.file_hash("note.txt", "sha256"))
+"#,
+        );
+        assert_eq!(
+            run_file(&main),
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\n5d41402abc4b2a76b9719d911017c592\n2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\n"
+        );
+
+        let err_algo = write_module(
+            &dir,
+            "err_algo.vnt",
+            r#"
+import hash from "hash"
+import fs from "fs"
+fs.write("note.txt", "hello")
+hash.file_hash("note.txt", "sha1")
+"#,
+        );
+        assert!(run_file_err(&err_algo).contains("unknown algo"));
+
+        let err_missing = write_module(
+            &dir,
+            "err_missing.vnt",
+            r#"
+import hash from "hash"
+hash.file_hash("missing.txt")
+"#,
+        );
+        assert!(run_file_err(&err_missing).contains("hash.file_hash"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

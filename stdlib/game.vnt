@@ -1,0 +1,42 @@
+# Native stdlib module `game` (implemented by the runtime).
+# Import:
+#   import game from "game"
+#   import * from "game" as game
+#
+# Toolkit helpers for grid/board and free-form 2D games.
+# Drawing and windows stay in `gui`; use after `gui.frame(win)`.
+#
+# Timing:
+# game.clock() -> object                  # { id }
+# game.dt(clock) -> float                 # seconds since last dt (0 first call)
+# game.elapsed(clock) -> float            # seconds since create/reset
+# game.reset_clock(clock) -> null
+# game.format_time(seconds) -> string     # "MM:SS"
+#
+# Input edges (call once per frame after gui.frame):
+# game.input(win) -> object
+#   { x, y, left, right,
+#     left_pressed, left_released,
+#     right_pressed, right_released }
+# game.key_pressed(win, name: string) -> bool
+# game.key_released(win, name: string) -> bool
+#   key names match gui.key_down
+#
+# Grid / board:
+# game.cell_index(cols, c, r) -> int
+# game.cell_col(cols, i) -> int
+# game.cell_row(cols, i) -> int
+# game.on_board(cols, rows, c, r) -> bool
+# game.neighbors(cols, rows, i) -> int[]   # 8-dir
+# game.neighbors4(cols, rows, i) -> int[]  # 4-dir
+# game.hit_cell(mx, my, origin_x, origin_y, cell_w, cell_h, cols, rows)
+#   -> { col, row } | null
+# game.fill(n, value) -> array
+#
+# Free-form 2D:
+# game.point_in_rect(px, py, x, y, w, h) -> bool
+# game.rects_overlap(x1, y1, w1, h1, x2, y2, w2, h2) -> bool
+# game.circles_overlap(x1, y1, r1, x2, y2, r2) -> bool
+# game.lerp(a, b, t) -> float
+# game.normalize(x, y) -> object          # { x, y }; zero → {0,0}
+# game.move_toward(x, y, tx, ty, max_dist) -> object  # { x, y }

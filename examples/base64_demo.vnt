@@ -1,0 +1,6 @@
+import base64 from "base64"
+
+print(base64.encode("hello"))
+print(base64.decode("aGVsbG8="))
+print(base64.url_encode("hello?"))
+print(base64.url_decode(base64.url_encode("hello?")))
