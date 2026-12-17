@@ -1,0 +1,31 @@
+import audio from "audio"
+import time from "time"
+
+# Blocking beep (A4)
+audio.beep(440, 0.12)
+
+# Non-blocking tone; stop early
+var t = audio.tone(660, 1.0, { volume: 0.15 })
+print(audio.is_playing(t))
+time.sleep(0.15)
+audio.pause(t)
+print(audio.is_playing(t))
+audio.resume(t)
+time.sleep(0.1)
+audio.volume(t, 0.05)
+audio.stop(t)
+print(audio.is_playing(t))
+
+# Master volume + short ascending tones
+audio.set_volume(0.5)
+audio.beep(523.25, 0.08)  # C5
+audio.beep(659.25, 0.08)  # E5
+audio.beep(783.99, 0.12)  # G5
+audio.stop_all()
+
+# File playback (uncomment when you have a local sound file):
+# var s = audio.play("sfx.wav", { loop: False, volume: 0.6 })
+# time.sleep(1)
+# audio.stop(s)
+
+print("done")

@@ -15,6 +15,7 @@
     { "include": "#variable-definition" },
     { "include": "#function-definition" },
     { "include": "#blueprint-definition" },
+    { "include": "#enum-definition" },
     { "include": "#magic-definition" },
     { "include": "#for-loop" },
     { "include": "#while-loop" },
@@ -148,11 +149,11 @@
       "patterns": [
         {
           "name": "storage.type.vantascript",
-          "match": "\\b(var|const|global|modify|func)\\b"
+          "match": "\\b(var|const|global|modify|func|async)\\b"
         },
         {
           "name": "keyword.control.vantascript",
-          "match": "\\b(for|in|while|iterate|if|elif|else|match|case|default|try|catch|throw|break|continue|return|import|export|from|as|builtin|interface|free|blueprint|data|public|private|super|read|magic)\\b"
+          "match": "\\b(for|in|while|iterate|if|elif|else|match|case|default|try|catch|throw|break|continue|return|await|import|export|from|as|like|builtin|interface|free|blueprint|data|public|private|super|read|magic|enum|type)\\b"
         },
         {
           "name": "keyword.operator.logical.vantascript",
@@ -164,7 +165,7 @@
       "patterns": [
         {
           "name": "entity.name.type.vantascript",
-          "match": "\\b(string|number|int|float|bool|null|any|unknown|void|function|map)\\b"
+          "match": "\\b(string|number|int|float|bool|null|any|unknown|void|function|promise|map)\\b"
         }
       ]
     },
@@ -195,6 +196,13 @@
     },
     "blueprint-definition": {
       "match": "\\b(blueprint)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.control.vantascript" },
+        "2": { "name": "entity.name.type.vantascript" }
+      }
+    },
+    "enum-definition": {
+      "match": "\\b(enum)\\s+([A-Za-z_][A-Za-z0-9_]*)",
       "captures": {
         "1": { "name": "keyword.control.vantascript" },
         "2": { "name": "entity.name.type.vantascript" }

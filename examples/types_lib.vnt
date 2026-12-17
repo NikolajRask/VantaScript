@@ -1,0 +1,12 @@
+export interface Point {
+  x: int
+  y: int
+}
+
+export interface free Bag {
+  items: any[]
+}
+
+export type Id = string | int
+
+export type PointPair = (int, int)

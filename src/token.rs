@@ -8,6 +8,8 @@ pub enum StringPart {
 pub enum TokenKind {
     // Keywords
     Func,
+    Async,
+    Await,
     Var,
     Const,
     Global,
@@ -26,6 +28,7 @@ pub enum TokenKind {
     Export,
     From,
     As,
+    Like,
     Builtin,
     Interface,
     Free,
@@ -66,6 +69,8 @@ pub enum TokenKind {
     Colon,
     Semicolon,
     Dot,
+    /// `...` spread / rest ellipsis.
+    Ellipsis,
     Question,
     QuestionQuestion,
     Arrow,

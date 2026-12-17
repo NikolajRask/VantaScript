@@ -5,6 +5,7 @@ pub mod interpreter;
 pub mod lexer;
 pub mod parser;
 pub mod stdlib_array;
+pub mod stdlib_audio;
 pub mod stdlib_base64;
 pub mod stdlib_chess;
 pub mod stdlib_color;
@@ -17,6 +18,7 @@ pub mod stdlib_game;
 pub mod stdlib_graph;
 pub mod stdlib_gui;
 pub mod stdlib_hash;
+pub mod stdlib_image;
 pub mod stdlib_json;
 pub mod stdlib_map;
 pub mod stdlib_math;
@@ -33,7 +35,7 @@ pub mod stdlib_time;
 pub mod stdlib_uuid;
 pub mod token;
 
-pub use checker::{check_source, Diagnostic, Severity};
+pub use checker::{check_source, hover_at, Diagnostic, HoverInfo, Severity};
 
 use error::{Result, VantaError};
 use interpreter::Interpreter;

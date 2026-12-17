@@ -13,3 +13,5 @@ builtin read(path: string) -> string
 builtin input() -> string
 builtin input(prompt: string) -> string
 builtin eval(code: string)
+builtin all(promises: any[]) -> any[]
+builtin race(promises: any[]) -> any

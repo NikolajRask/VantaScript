@@ -8,10 +8,10 @@
 //! ```
 
 use crate::error::{Result, VantaError};
-use crate::interpreter::Value;
+use crate::interpreter::{PromiseRaw, Value};
 use chrono::{Datelike, Local, NaiveDateTime, TimeZone, Timelike};
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{mpsc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -23,6 +23,7 @@ pub const TIME_EXPORTS: &[&str] = &[
     "monotonic",
     "perf_counter",
     "sleep",
+    "sleep_async",
     "format",
     "parse",
     "year",
@@ -64,6 +65,7 @@ pub fn call_time(name: &str, values: &[Value]) -> Result<Value> {
             Ok(Value::Float(monotonic_now()))
         }
         "sleep" => time_sleep(values),
+        "sleep_async" => time_sleep_async(values),
         "format" => time_format(values),
         "parse" => time_parse(values),
         "year" => part_int(values, "year", |dt| dt.year() as i64),
@@ -179,26 +181,48 @@ fn optional_ts(name: &str, values: &[Value], index: usize) -> Result<f64> {
 
 fn time_sleep(values: &[Value]) -> Result<Value> {
     expect_arity("time.sleep", values, 1, 1)?;
-    let secs = as_f64("time.sleep", &values[0])?;
+    let secs = parse_sleep_secs("time.sleep", &values[0])?;
+    if secs > 0.0 {
+        thread::sleep(Duration::from_secs_f64(secs));
+    }
+    Ok(Value::Null)
+}
+
+fn time_sleep_async(values: &[Value]) -> Result<Value> {
+    expect_arity("time.sleep_async", values, 1, 1)?;
+    let secs = parse_sleep_secs("time.sleep_async", &values[0])?;
+    Ok(spawn_sleep_promise(secs))
+}
+
+/// Spawn a sleep worker and return its promise (used by `gui.sleep` too).
+pub fn spawn_sleep_promise(secs: f64) -> Value {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        if secs > 0.0 {
+            thread::sleep(Duration::from_secs_f64(secs));
+        }
+        let _ = tx.send(Ok(PromiseRaw::Null));
+    });
+    Value::promise_from_receiver(rx)
+}
+
+fn parse_sleep_secs(name: &str, value: &Value) -> Result<f64> {
+    let secs = as_f64(name, value)?;
     if secs < 0.0 {
         return Err(VantaError::new(
-            "`time.sleep` expected seconds >= 0",
+            format!("`{name}` expected seconds >= 0"),
             1,
             1,
         ));
     }
-    if secs > 0.0 {
-        // Cap individual sleep conversion; Duration::from_secs_f64 panics on overflow.
-        if secs > (u64::MAX as f64) {
-            return Err(VantaError::new(
-                "`time.sleep` duration too large",
-                1,
-                1,
-            ));
-        }
-        thread::sleep(Duration::from_secs_f64(secs));
+    if secs > (u64::MAX as f64) {
+        return Err(VantaError::new(
+            format!("`{name}` duration too large"),
+            1,
+            1,
+        ));
     }
-    Ok(Value::Null)
+    Ok(secs)
 }
 
 fn time_format(values: &[Value]) -> Result<Value> {

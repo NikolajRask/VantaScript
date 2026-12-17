@@ -1,0 +1,48 @@
+# Non-blocking GUI wait — window keeps pumping during sleep / async I/O.
+# Run: vantac examples/gui_async_demo.vnt
+# Drag the window while it "sleeps"; it should stay responsive.
+
+import gui from "gui"
+import time from "time"
+
+var win = gui.window({
+  title: "Vanta non-blocking sleep",
+  width: 480,
+  height: 240
+})
+
+var ticks = 0
+var phase = "ready"
+
+while gui.is_open(win) {
+  gui.frame(win)
+  gui.clear(win, 0x141821)
+  gui.text(win, 24, 24, "Non-blocking waits", 0xffffff, 2)
+  gui.text(win, 24, 64, "phase: " + phase, 0x8b95a8, 1)
+  gui.text(win, 24, 88, "frames: " + str(ticks), 0x8b95a8, 1)
+  gui.text(win, 24, 120, "Click Sleep (gui.sleep) or Await (sleep_async)", 0xcbd5e1, 1)
+
+  if gui.button(win, "Sleep 1s", 24, 160, 140, 36) {
+    phase = "gui.sleep..."
+    gui.present(win)
+    gui.sleep(win, 1.0)
+    phase = "ready"
+    ticks = ticks + 1
+  }
+
+  if gui.button(win, "Await 1s", 180, 160, 140, 36) {
+    phase = "await sleep_async..."
+    gui.present(win)
+    await time.sleep_async(1.0)
+    phase = "ready"
+    ticks = ticks + 1
+  }
+
+  if gui.button(win, "Quit", 336, 160, 100, 36) {
+    gui.close(win)
+  } else {
+    gui.present(win)
+  }
+}
+
+print("gui async demo done")

@@ -265,16 +265,16 @@ PAGES["guide/index.html"] = (
         <p>The language is a working scaffold. Supported today:</p>
         <ul>
           <li>Strings, ints, floats, bools (<code>True</code>/<code>False</code>), <code>null</code>, arrays, tuples, objects</li>
-          <li><code>interface</code> / <code>interface free</code>, <code>blueprint</code> classes, optional type annotations (<code>any</code>)</li>
+          <li><code>interface</code> / <code>interface free</code>, <code>blueprint</code> classes, <code>enum</code>, optional type annotations (<code>any</code>)</li>
           <li><code>var</code> / <code>const</code>, <code>func</code>, <code>for</code>, <code>while</code>, <code>if</code>/<code>elif</code>/<code>else</code>, <code>match</code>, <code>try</code>/<code>catch</code>/<code>throw</code></li>
           <li><code>import</code> / <code>export</code> modules</li>
-          <li>Builtins: <code>print</code>, <code>range</code>, <code>len</code>, <code>str</code>, <code>int</code>, <code>float</code>, <code>type</code>, <code>read</code>, <code>input</code></li>
+          <li>Builtins: <code>print</code>, <code>range</code>, <code>len</code>, <code>str</code>, <code>int</code>, <code>float</code>, <code>type</code>, <code>read</code>, <code>input</code>, <code>all</code>, <code>race</code></li>
+          <li><code>async</code> / <code>await</code>, promises, <code>fetch.*_async</code>, <code>time.sleep_async</code></li>
           <li>Native stdlibs: <code>random</code>, <code>math</code>, <code>time</code></li>
         </ul>
 
         <h2>Not yet</h2>
         <ul>
-          <li>Closures with captured locals</li>
           <li>Exporting / importing interfaces and blueprints across modules</li>
         </ul>
 
@@ -546,7 +546,7 @@ print(x.h)</code></pre>
           <li>Wrong field type → runtime error</li>
           <li>Sealed + extra field (create or <code>obj.extra = …</code>) → runtime error</li>
         </ul>
-        <div class="note">Interfaces are file-local in v1 — they cannot be imported or exported yet. See <code>examples/objects.vnt</code>.</div>
+        <div class="note">Export with <code>export interface</code> and import with <code>import i:Name from "…"</code>. See <code>examples/objects.vnt</code> and <code>examples/types_import_demo.vnt</code>.</div>
 
         <h2>Blueprints</h2>
         <p>A <code>blueprint</code> is a class. Fields and methods require <code>public</code> or <code>private</code>. Methods take an explicit first parameter named <code>this</code>. Call <code>Name(args…)</code> to construct; that runs <code>constructor</code>.</p>
@@ -597,6 +597,30 @@ print(p.x)
 var q = NamedPoint(10, 20, 30)
 print(q.label)   # null</code></pre>
         <div class="note">See <code>examples/blueprint_demo.vnt</code> and <code>examples/data_blueprint_demo.vnt</code>.</div>
+
+        <h2>Enums</h2>
+        <p>String-backed enums. Bare members default to the member name as a string. Explicit values may be string, number, bool, or <code>null</code> literals. Access with <code>Color.Red</code>; use the enum name as a type annotation.</p>
+        <pre class="vnt"><code>enum Color = {
+  Red = "Red",
+  Blue,
+  Green,
+}
+
+var c: Color = Color.Blue
+print(c)            # Blue
+print(c == "Blue")  # True
+
+match c {
+  case Color.Red { print("red") }
+  case Color.Blue { print("blue") }
+  default { print("other") }
+}</code></pre>
+        <ul>
+          <li>Members are immutable (<code>Color.Red = …</code> errors)</li>
+          <li>Only declared member values satisfy a <code>Color</code> annotation</li>
+          <li>Enum types are file-local; the enum object exports/imports like a normal value</li>
+        </ul>
+        <div class="note">See <code>examples/enum_demo.vnt</code>.</div>
 """,
 )
 
@@ -695,7 +719,14 @@ match first a, b {
           <li>Tuple patterns must match the number of scrutinees; <code>sum</code> / <code>multiply</code> apply to all values (ints/floats only, else the arm misses).</li>
           <li>Bare names and expressions are equality checks; <code>?</code> is a wildcard; <code>?name</code> binds the scrutinee for that arm.</li>
         </ul>
-        <div class="note">See <code>examples/match_demo.vnt</code>.</div>
+        <p>Enums work naturally with <code>match</code> via equality:</p>
+        <pre class="vnt"><code>enum Color = { Red, Blue }
+match Color.Blue {
+  case Color.Red { print("red") }
+  case Color.Blue { print("blue") }
+  default { }
+}</code></pre>
+        <div class="note">See <code>examples/match_demo.vnt</code> and <code>examples/enum_demo.vnt</code>.</div>
 
         <h2>For</h2>
         <p>Iterate arrays or tuples (not strings directly — use indexing or convert first):</p>
@@ -819,8 +850,39 @@ func show(args*) {
 }</code></pre>
         <p><code>return</code> with no value yields <code>null</code>. Top-level <code>return</code> is an error.</p>
 
+        <h2>Closures</h2>
+        <p>Lambdas and nested <code>func</code>s capture enclosing locals by shared binding. Mutations inside the closure are visible to other closures from the same scope, and after the outer function returns:</p>
+        <pre class="vnt"><code>func make_counter() {
+  var n = 0
+  return () =&gt; {
+    n += 1
+    return n
+  }
+}
+
+var c = make_counter()
+print(c())   # 1
+print(c())   # 2
+
+func make_adder(n) {
+  return (x) =&gt; x + n
+}
+print(make_adder(5)(3))   # 8</code></pre>
+        <p>Globals are not captured; they are looked up normally. See <code>examples/closures_demo.vnt</code>.</p>
+
+        <h2>Async / await</h2>
+        <p>Mark functions with <code>async</code>. Calling an async function returns a <code>promise</code>. Use <code>await</code> (top-level or inside <code>async</code>) to unwrap. Concurrent I/O uses <code>fetch.*_async</code> / <code>time.sleep_async</code> plus <code>all</code> / <code>race</code>:</p>
+        <pre class="vnt"><code>async func fetch_many(urls) {
+  var ps = urls.map((u) =&gt; fetch.get_async(u))
+  return await all(ps)
+}
+
+var results = await fetch_many(["https://a", "https://b"])</code></pre>
+        <p>Sync <code>fetch.get</code> / <code>time.sleep</code> stay blocking. See <code>examples/async_fetch_demo.vnt</code>.</p>
+        <p>While <code>await</code> waits, the runtime pumps open GUI windows and lets <code>rest.listen</code> accept more requests. Prefer <code>await time.sleep_async</code> / <code>fetch.*_async</code> in REST handlers, and <code>gui.sleep</code> / <code>gui.wait</code> (or async sleep) in game loops so one slow operation does not freeze the server or window. See <code>examples/rest_async_demo.vnt</code>.</p>
+
         <h2>Builtins</h2>
-        <p>You cannot redefine or import under the names <code>print</code>, <code>range</code>, <code>len</code>, <code>str</code>, <code>int</code>, <code>float</code>, <code>type</code>, <code>read</code>, or <code>input</code>. See <a href="../builtins.html">Builtins</a>.</p>
+        <p>You cannot redefine or import under the names <code>print</code>, <code>range</code>, <code>len</code>, <code>str</code>, <code>int</code>, <code>float</code>, <code>type</code>, <code>read</code>, <code>input</code>, <code>all</code>, or <code>race</code>. See <a href="../builtins.html">Builtins</a>.</p>
 """,
 )
 
@@ -832,9 +894,11 @@ PAGES["guide/modules.html"] = (
         <p class="lead">Names are private unless exported. Imports always use <code>as</code> to bind a local alias.</p>
 
         <h2>Export</h2>
-        <pre class="vnt"><code>export *              # every top-level func and global var
+        <pre class="vnt"><code>export *              # every top-level func, global var, interface, and type alias
 export *:func         # every top-level func
 export *:var          # every top-level global var
+export *:interface    # every interface
+export *:type         # every type alias
 
 export func add(a, b) {
   return a + b
@@ -842,9 +906,16 @@ export func add(a, b) {
 
 export var PI: int = 3
 
+export interface Point {
+  x: int
+  y: int
+}
+
+export type Id = string | int
+
 func helper() { }
 export helper         # export after defining</code></pre>
-        <p><code>export *</code> / <code>export *:func</code> / <code>export *:var</code> are whole-file markers — position in the file does not matter. Only one star-export form is allowed per file.</p>
+        <p><code>export *</code> / <code>export *:func</code> / <code>export *:var</code> / <code>export *:interface</code> / <code>export *:type</code> are whole-file markers — position in the file does not matter. Only one star-export form is allowed per file.</p>
 
         <h2>Import</h2>
         <pre class="vnt"><code>import add from "math_lib" as sum
@@ -856,16 +927,23 @@ print(math.add(2, 3))
 
 # no `as` → whole module under that name (stdlib-friendly)
 import random from "random"
-print(random.int(1, 10))</code></pre>
+print(random.int(1, 10))
+
+# type-level imports
+import i:Point from "geo"
+import t:Id from "geo" as Ident
+var p: Point = { x: 1, y: 2 }
+var id: Ident = "ada"</code></pre>
         <ul>
           <li>Paths are resolved relative to the importing file; if missing, known stdlib names (e.g. <code>random</code>, <code>math</code>, <code>time</code>) are used.</li>
           <li>Omit <code>.vnt</code> and it is appended automatically for file modules.</li>
           <li><code>import name from "path" as alias</code> binds a function or var export.</li>
           <li><code>import name from "path"</code> (no <code>as</code>) binds the whole module as <code>name</code>.</li>
           <li><code>import * from "path" as alias</code> also binds a module (alias required).</li>
+          <li><code>import i:Name from "path"</code> imports an exported interface; <code>import t:Name from "path"</code> imports an exported type alias. Optional <code>as</code> renames the local binding.</li>
           <li>Circular imports are detected and rejected.</li>
         </ul>
-        <div class="note">See <code>examples/math_demo.vnt</code>, <code>examples/time_demo.vnt</code>, <code>examples/import_demo.vnt</code>, and the <a href="../builtins.html">Builtins</a> docs.</div>
+        <div class="note">See <code>examples/math_demo.vnt</code>, <code>examples/time_demo.vnt</code>, <code>examples/types_import_demo.vnt</code>, and the <a href="../builtins.html">Builtins</a> docs.</div>
 """,
 )
 
@@ -923,6 +1001,16 @@ PAGES["builtins.html"] = (
               <td><code>input</code></td>
               <td><code>input()</code> / <code>input(prompt)</code></td>
               <td>Write an optional string prompt (no newline), read one line from stdin, return it without the trailing newline.</td>
+            </tr>
+            <tr>
+              <td><code>all</code></td>
+              <td><code>all(promises) -&gt; any[]</code></td>
+              <td>Await every item (promises or plain values) and return the results in order.</td>
+            </tr>
+            <tr>
+              <td><code>race</code></td>
+              <td><code>race(promises) -&gt; any</code></td>
+              <td>Return the first settled promise result (or the first plain value).</td>
             </tr>
           </tbody>
         </table>
@@ -1017,6 +1105,21 @@ if __name__ == "__main__":
   case (1, 2)? { print("soft") }
   case (?a, 2) { print(a) }
   case sum(3) { print("sum") }
+  default { print("other") }
+}</code></pre>
+
+        <h2>enum_demo.vnt</h2>
+        <p>String-backed enums, type annotations, and <code>match</code>.</p>
+        <pre class="vnt"><code>enum Color = {
+  Red = "Red",
+  Blue,
+  Green,
+}
+
+var favorite: Color = Color.Blue
+print(favorite)
+match favorite {
+  case Color.Blue { print("blue") }
   default { print("other") }
 }</code></pre>
 

@@ -342,6 +342,11 @@ pub(crate) fn to_json(value: &Value) -> Result<serde_json::Value> {
             1,
             1,
         )),
+        Value::Promise(_) => Err(VantaError::new(
+            "json.stringify: cannot encode promise value",
+            1,
+            1,
+        )),
         Value::Unknown(_) => Err(VantaError::new(
             "json.stringify: cannot encode value of type `unknown`",
             1,

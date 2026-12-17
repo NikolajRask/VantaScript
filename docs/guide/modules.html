@@ -46,9 +46,11 @@
         <p class="lead">Names are private unless exported. Imports always use <code>as</code> to bind a local alias.</p>
 
         <h2>Export</h2>
-        <pre class="vnt"><code>export *              # every top-level func and global var
+        <pre class="vnt"><code>export *              # every top-level func, global var, interface, and type alias
 export *:func         # every top-level func
 export *:var          # every top-level global var
+export *:interface    # every interface
+export *:type         # every type alias
 
 export func add(a, b) {
   return a + b
@@ -56,9 +58,16 @@ export func add(a, b) {
 
 export var PI: int = 3
 
+export interface Point {
+  x: int
+  y: int
+}
+
+export type Id = string | int
+
 func helper() { }
 export helper         # export after defining</code></pre>
-        <p><code>export *</code> / <code>export *:func</code> / <code>export *:var</code> are whole-file markers — position in the file does not matter. Only one star-export form is allowed per file.</p>
+        <p><code>export *</code> / <code>export *:func</code> / <code>export *:var</code> / <code>export *:interface</code> / <code>export *:type</code> are whole-file markers — position in the file does not matter. Only one star-export form is allowed per file.</p>
 
         <h2>Import</h2>
         <pre class="vnt"><code>import add from "math_lib" as sum
@@ -70,16 +79,23 @@ print(math.add(2, 3))
 
 # no `as` → whole module under that name (stdlib-friendly)
 import random from "random"
-print(random.int(1, 10))</code></pre>
+print(random.int(1, 10))
+
+# type-level imports
+import i:Point from "geo"
+import t:Id from "geo" as Ident
+var p: Point = { x: 1, y: 2 }
+var id: Ident = "ada"</code></pre>
         <ul>
           <li>Paths are resolved relative to the importing file; if missing, known stdlib names (e.g. <code>random</code>, <code>math</code>, <code>time</code>) are used.</li>
           <li>Omit <code>.vnt</code> and it is appended automatically for file modules.</li>
           <li><code>import name from "path" as alias</code> binds a function or var export.</li>
           <li><code>import name from "path"</code> (no <code>as</code>) binds the whole module as <code>name</code>.</li>
           <li><code>import * from "path" as alias</code> also binds a module (alias required).</li>
+          <li><code>import i:Name from "path"</code> imports an exported interface; <code>import t:Name from "path"</code> imports an exported type alias. Optional <code>as</code> renames the local binding.</li>
           <li>Circular imports are detected and rejected.</li>
         </ul>
-        <div class="note">See <code>examples/math_demo.vnt</code>, <code>examples/time_demo.vnt</code>, <code>examples/import_demo.vnt</code>, and the <a href="../builtins.html">Builtins</a> docs.</div>
+        <div class="note">See <code>examples/math_demo.vnt</code>, <code>examples/time_demo.vnt</code>, <code>examples/types_import_demo.vnt</code>, and the <a href="../builtins.html">Builtins</a> docs.</div>
 
       </article>
   <nav class="doc-pager" aria-label="Page">

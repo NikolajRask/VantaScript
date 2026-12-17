@@ -67,6 +67,21 @@ if __name__ == "__main__":
   default { print("other") }
 }</code></pre>
 
+        <h2>enum_demo.vnt</h2>
+        <p>String-backed enums, type annotations, and <code>match</code>.</p>
+        <pre class="vnt"><code>enum Color = {
+  Red = "Red",
+  Blue,
+  Green,
+}
+
+var favorite: Color = Color.Blue
+print(favorite)
+match favorite {
+  case Color.Blue { print("blue") }
+  default { print("other") }
+}</code></pre>
+
         <h2>try_demo.vnt</h2>
         <p>Optional <code>catch</code>, bare <code>catch</code>, <code>catch(error)</code>, and <code>throw</code>.</p>
         <pre class="vnt"><code>try {

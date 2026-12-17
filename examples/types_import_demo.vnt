@@ -1,0 +1,26 @@
+import i:Point from "types_lib"
+import i:Bag from "types_lib"
+import t:Id from "types_lib" as Ident
+import t:PointPair from "types_lib"
+
+var p: Point = { x: 10, y: 20 }
+print(p.x, p.y)
+
+var bag: Bag = { items: [1, "two"] }
+bag.extra = True
+print(bag.items, bag.extra)
+
+var id: Ident = "ada"
+print(id)
+id = 10
+print(id)
+
+var pair: PointPair = (1, 2)
+print(pair)
+
+func x(y: int) -> int {
+    return y+10 
+}
+
+graph(x)
+

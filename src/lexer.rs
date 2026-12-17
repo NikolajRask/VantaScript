@@ -91,7 +91,13 @@ impl Lexer {
             }
             '.' => {
                 self.advance();
-                Token::new(TokenKind::Dot, line, column)
+                if self.peek() == Some('.') && self.peek_at(1) == Some('.') {
+                    self.advance();
+                    self.advance();
+                    Token::new(TokenKind::Ellipsis, line, column)
+                } else {
+                    Token::new(TokenKind::Dot, line, column)
+                }
             }
             '=' => {
                 self.advance();
@@ -540,6 +546,8 @@ impl Lexer {
         }
         let kind = match name.as_str() {
             "func" => TokenKind::Func,
+            "async" => TokenKind::Async,
+            "await" => TokenKind::Await,
             "var" => TokenKind::Var,
             "const" => TokenKind::Const,
             "global" => TokenKind::Global,
@@ -558,6 +566,7 @@ impl Lexer {
             "export" => TokenKind::Export,
             "from" => TokenKind::From,
             "as" => TokenKind::As,
+            "like" => TokenKind::Like,
             "builtin" => TokenKind::Builtin,
             "interface" => TokenKind::Interface,
             "free" => TokenKind::Free,
@@ -680,6 +689,11 @@ mod tests {
         assert_eq!(tokens[3].kind, TokenKind::String("m".into()));
         assert_eq!(tokens[4].kind, TokenKind::As);
 
+        let tokens = Lexer::new("10 like string").tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Number(10));
+        assert_eq!(tokens[1].kind, TokenKind::Like);
+        assert_eq!(tokens[2].kind, TokenKind::Identifier("string".into()));
+
         let tokens = Lexer::new("export *:func").tokenize().unwrap();
         assert_eq!(tokens[0].kind, TokenKind::Export);
         assert_eq!(tokens[1].kind, TokenKind::Star);
@@ -690,6 +704,28 @@ mod tests {
         assert_eq!(tokens[0].kind, TokenKind::Identifier("a".into()));
         assert_eq!(tokens[1].kind, TokenKind::Dot);
         assert_eq!(tokens[2].kind, TokenKind::Identifier("b".into()));
+
+        let tokens = Lexer::new("...xs").tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Ellipsis);
+        assert_eq!(tokens[1].kind, TokenKind::Identifier("xs".into()));
+        assert_eq!(tokens[2].kind, TokenKind::Eof);
+
+        let tokens = Lexer::new("a..b").tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Identifier("a".into()));
+        assert_eq!(tokens[1].kind, TokenKind::Dot);
+        assert_eq!(tokens[2].kind, TokenKind::Dot);
+        assert_eq!(tokens[3].kind, TokenKind::Identifier("b".into()));
+    }
+
+    #[test]
+    fn tokenizes_async_await() {
+        let tokens = Lexer::new("async func f() { await x }")
+            .tokenize()
+            .unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Async);
+        assert_eq!(tokens[1].kind, TokenKind::Func);
+        assert!(matches!(tokens[2].kind, TokenKind::Identifier(_)));
+        assert_eq!(tokens[6].kind, TokenKind::Await);
     }
 
     #[test]

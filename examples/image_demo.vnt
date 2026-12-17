@@ -1,0 +1,27 @@
+import image from "image"
+
+var img = image.create(64, 32, 0x1e293b)
+image.set(img, 0, 0, 0x22c55e)
+image.set(img, 63, 31, 0xf97316)
+
+var tile = image.create(4, 4, 0x38bdf8)
+image.set(tile, 0, 0, 0xfef08a)
+image.blit(img, tile, 4, 4)
+
+var size = image.size(img)
+print(size.width)
+print(size.height)
+print(image.get(img, 0, 0))
+
+var cropped = image.crop(img, 0, 0, 8, 8)
+var flipped = image.flip(cropped, "h")
+var rotated = image.rotate(flipped, 90)
+var resized = image.resize(rotated, 16, 16)
+print(image.size(resized).width)
+
+image.save(img, "image_demo.png")
+print("saved image_demo.png")
+
+var loaded = image.open("image_demo.png")
+print(image.get(loaded, 0, 0))
+image.close(loaded)

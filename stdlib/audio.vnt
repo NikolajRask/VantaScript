@@ -1,0 +1,44 @@
+# Native stdlib module `audio` (implemented by the runtime).
+# Import:
+#   import audio from "audio"
+#   import * from "audio" as audio
+#
+# Play sound files and generate sine tones. File paths are relative to the script
+# (same as `fs`). Decoded formats follow rodio defaults (WAV, MP3, OGG, FLAC, …).
+# Sound handles are `{ id: int }` objects (same pattern as `gui` / `image`).
+#
+# audio.play(path: string, options?) -> object
+#   start playback; options: { loop: bool, volume: float } (volume 0..1)
+#
+# audio.stop(sound) -> null
+#   stop and release a sound handle
+#
+# audio.pause(sound) -> null
+# audio.resume(sound) -> null
+#
+# audio.volume(sound, level: float) -> null
+#   per-sound volume 0..1 (multiplied by master)
+#
+# audio.is_playing(sound) -> bool
+#
+# audio.beep(freq: float, duration: float, options?) -> null
+#   blocking sine beep; freq in Hz, duration in seconds
+#   options: { volume: float } (default 0.2)
+#
+# audio.tone(freq: float, duration: float, options?) -> object
+#   non-blocking sine tone; returns a sound handle
+#   options: { volume: float } (default 0.2)
+#
+# audio.stop_all() -> null
+#
+# audio.set_volume(level: float) -> null
+#   master volume 0..1 for new and existing sounds
+#
+# Example:
+#   import audio from "audio"
+#   import time from "time"
+#   audio.beep(440, 0.15)
+#   var t = audio.tone(880, 0.4, { volume: 0.15 })
+#   time.sleep(0.2)
+#   audio.stop(t)
+#   # var s = audio.play("sfx.wav", { loop: True, volume: 0.5 })

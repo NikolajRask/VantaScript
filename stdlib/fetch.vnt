@@ -3,21 +3,25 @@
 #   import fetch from "fetch"
 #   import * from "fetch" as fetch
 #
-# Verb helpers (optional options object as 2nd arg):
+# Verb helpers (optional options object as 2nd arg) — blocking:
 # fetch.get(url: string) -> object
 # fetch.get(url: string, options: object) -> object
-# fetch.post(url: string) -> object
-# fetch.post(url: string, options: object) -> object
-# fetch.put(url: string) -> object
-# fetch.put(url: string, options: object) -> object
-# fetch.patch(url: string) -> object
-# fetch.patch(url: string, options: object) -> object
-# fetch.delete(url: string) -> object
-# fetch.delete(url: string, options: object) -> object
+# fetch.post / put / patch / delete — same shape
+#
+# Async variants return a promise immediately (I/O on a worker thread):
+# fetch.get_async(url: string) -> promise
+# fetch.get_async(url: string, options: object) -> promise
+# fetch.post_async / put_async / patch_async / delete_async / request_async
+#
+# Concurrent pattern:
+#   var ps = urls.map((u) => fetch.get_async(u))
+#   var rs = await all(ps)
 #
 # Generic request (options.method defaults to "GET"):
 # fetch.request(url: string) -> object
 # fetch.request(url: string, options: object) -> object
+# fetch.request_async(url: string) -> promise
+# fetch.request_async(url: string, options: object) -> promise
 #
 # Options fields:
 #   method: string          # request() only; ignored by verb helpers

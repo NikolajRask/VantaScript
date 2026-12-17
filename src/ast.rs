@@ -86,12 +86,18 @@ pub enum ExportStarKind {
     All,
     Funcs,
     Vars,
+    Interfaces,
+    Types,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ImportKind {
     Named(String),
     Star,
+    /// `import i:Name from "path"` — interface type import.
+    Interface(String),
+    /// `import t:Name from "path"` — type alias import.
+    TypeAlias(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -113,6 +119,20 @@ pub enum InterpPart {
     Expr(Expr),
 }
 
+/// Element of an array literal: a value or `...expr` spread.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ArrayElem {
+    Expr(Expr),
+    Spread(Expr),
+}
+
+/// Field of an object literal: `key: value` or `...expr` spread.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ObjectField {
+    Field(String, Expr),
+    Spread(Expr),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     String(String),
@@ -123,10 +143,10 @@ pub enum Expr {
     Bool(bool),
     Null,
     Identifier(String),
-    Array(Vec<Expr>),
+    Array(Vec<ArrayElem>),
     Tuple(Vec<Expr>),
     Object {
-        fields: Vec<(String, Expr)>,
+        fields: Vec<ObjectField>,
     },
     Map {
         entries: Vec<(Expr, Expr)>,
@@ -141,6 +161,11 @@ pub enum Expr {
     },
     UnaryNeg(Box<Expr>),
     UnaryNot(Box<Expr>),
+    /// `expr like Type` — runtime conversion / coercion to `Type`.
+    Like {
+        value: Box<Expr>,
+        ty: TypeExpr,
+    },
     Binary {
         left: Box<Expr>,
         op: BinaryOp,
@@ -159,12 +184,34 @@ pub enum Expr {
         params: Vec<Param>,
         return_type: Option<TypeExpr>,
         body: Vec<Stmt>,
+        is_async: bool,
     },
+    /// `await expr`
+    Await(Box<Expr>),
     /// `super(...)` or `super.method(...)`. `method == None` means parent constructor.
     SuperCall {
         method: Option<String>,
         args: Vec<Expr>,
     },
+}
+
+/// Pattern used by `var`/`const` and `for` destructuring.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BindingPattern {
+    Name(String),
+    Tuple(Vec<BindingPattern>),
+    Object(Vec<(String, BindingPattern)>),
+}
+
+/// Binders for `for` loops.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ForBinders {
+    Item(String),
+    IndexItem {
+        index: String,
+        item: String,
+    },
+    Destructure(BindingPattern),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -179,6 +226,10 @@ pub enum CasePattern {
     Tuple {
         elements: Vec<CasePattern>,
         soft: bool,
+    },
+    /// Object field patterns (`{ name: pat }` / shorthand `{ name }` → capture).
+    Object {
+        fields: Vec<(String, CasePattern)>,
     },
     /// All scrutinees numeric and their sum equals the expression.
     Sum(Expr),
@@ -237,11 +288,18 @@ pub struct DataBlueprintField {
     pub type_annotation: TypeExpr,
 }
 
+/// One enum member. `value` is `None` when bare (`Blue`); the runtime uses the member name as a string.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnumVariant {
+    pub name: String,
+    pub value: Option<Expr>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     Expr(Expr),
     Var {
-        name: String,
+        pattern: BindingPattern,
         mutable: bool,
         type_annotation: Option<TypeExpr>,
         initializer: Expr,
@@ -263,11 +321,13 @@ pub enum Stmt {
     TypeAlias {
         name: String,
         ty: TypeExpr,
+        exported: bool,
     },
     Interface {
         name: String,
         free: bool,
         fields: Vec<(String, TypeExpr)>,
+        exported: bool,
     },
     Blueprint {
         name: String,
@@ -280,9 +340,12 @@ pub enum Stmt {
         parent: Option<BlueprintParent>,
         fields: Vec<DataBlueprintField>,
     },
+    Enum {
+        name: String,
+        variants: Vec<EnumVariant>,
+    },
     For {
-        index_name: Option<String>,
-        item_name: String,
+        binders: ForBinders,
         iterable: Expr,
         body: Vec<Stmt>,
     },
@@ -310,7 +373,10 @@ pub enum Stmt {
     },
     Break,
     Continue,
-    Return(Option<Expr>),
+    Return {
+        value: Option<Expr>,
+        span: Span,
+    },
     Throw(Expr),
     Func {
         name: String,
@@ -318,6 +384,7 @@ pub enum Stmt {
         return_type: Option<TypeExpr>,
         body: Vec<Stmt>,
         exported: bool,
+        is_async: bool,
         span: Span,
     },
     ExportStar(ExportStarKind),

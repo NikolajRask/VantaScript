@@ -1,0 +1,47 @@
+# Native stdlib module `image` (implemented by the runtime).
+# Import:
+#   import image from "image"
+#   import * from "image" as image
+#
+# Create, load, save, and transform RGB images (0xRRGGBB, no alpha).
+# Image handle: object { id: int } (also accepts bare int id).
+# Paths for open/save are relative to the running script.
+#
+# Lifecycle:
+# image.create(w: int, h: int) -> object
+# image.create(w: int, h: int, color) -> object
+#   blank image filled with black or color (int / "#RRGGBB")
+# image.open(path: string) -> object
+#   load PNG or JPEG
+# image.save(img, path: string) -> null
+#   path must end with .png, .jpg, or .jpeg
+# image.close(img) -> null
+# image.copy(img) -> object
+# image.size(img) -> object   # { width, height }
+#
+# Pixels:
+# image.get(img, x, y) -> int
+# image.set(img, x, y, color) -> null
+# image.fill(img, color) -> null
+#
+# Compose:
+# image.blit(dst, src, x, y) -> null
+#   paste src onto dst at (x, y) with clipping; dst and src must differ
+#
+# Transforms (return a new image):
+# image.resize(img, w, h) -> object   # nearest-neighbor
+# image.crop(img, x, y, w, h) -> object
+# image.flip(img, axis: string) -> object
+#   axis: "h" | "v" | "hv"
+# image.rotate(img, degrees: int) -> object
+#   degrees must be a multiple of 90
+#
+# GUI:
+# image.draw(win, img, x, y) -> null
+#   blit img into a gui window buffer at (x, y)
+#
+# Example:
+#   import image from "image"
+#   var img = image.create(64, 32, 0x1e293b)
+#   image.set(img, 0, 0, 0x22c55e)
+#   image.save(img, "out.png")

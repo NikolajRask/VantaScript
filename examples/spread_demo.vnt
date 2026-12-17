@@ -1,0 +1,13 @@
+# Spread in array and object literals.
+
+var xs = [1, 2, 3]
+print([...xs, 4])
+print([0, ...xs, 4])
+print([...(10, 20), 30])
+
+var obj = { a: 1, b: 2 }
+print({ ...obj, x: 1 })
+print({ ...obj, a: 9 })
+print({ x: 0, ...obj })
+
+

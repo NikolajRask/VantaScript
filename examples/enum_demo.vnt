@@ -1,0 +1,32 @@
+# Enums: string-backed members, access via Enum.Member, type annotations.
+
+enum Color = {
+  Red = "Red",
+  Blue,
+  Green,
+}
+
+var favorite: Color = Color.Blue
+print(favorite)
+print(Color.Red)
+print(Color.Green)
+
+print(favorite == Color.Blue)
+print(favorite == "Blue")
+
+match favorite {
+  case Color.Red { print("red") }
+  case Color.Blue { print("blue") }
+  case Color.Green { print("green") }
+  default { print("other") }
+}
+
+# Explicit non-string values are allowed too:
+enum Status = {
+  Ok = 0,
+  Err = 1,
+}
+
+var s: Status = Status.Ok
+print(s)
+print(Status.Err)

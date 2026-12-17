@@ -76,7 +76,14 @@ match first a, b {
           <li>Tuple patterns must match the number of scrutinees; <code>sum</code> / <code>multiply</code> apply to all values (ints/floats only, else the arm misses).</li>
           <li>Bare names and expressions are equality checks; <code>?</code> is a wildcard; <code>?name</code> binds the scrutinee for that arm.</li>
         </ul>
-        <div class="note">See <code>examples/match_demo.vnt</code>.</div>
+        <p>Enums work naturally with <code>match</code> via equality:</p>
+        <pre class="vnt"><code>enum Color = { Red, Blue }
+match Color.Blue {
+  case Color.Red { print("red") }
+  case Color.Blue { print("blue") }
+  default { }
+}</code></pre>
+        <div class="note">See <code>examples/match_demo.vnt</code> and <code>examples/enum_demo.vnt</code>.</div>
 
         <h2>For</h2>
         <p>Iterate arrays or tuples (not strings directly — use indexing or convert first):</p>

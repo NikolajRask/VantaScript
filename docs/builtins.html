@@ -93,6 +93,16 @@
               <td><code>input()</code> / <code>input(prompt)</code></td>
               <td>Write an optional string prompt (no newline), read one line from stdin, return it without the trailing newline.</td>
             </tr>
+            <tr>
+              <td><code>all</code></td>
+              <td><code>all(promises) -&gt; any[]</code></td>
+              <td>Await every item (promises or plain values) and return the results in order.</td>
+            </tr>
+            <tr>
+              <td><code>race</code></td>
+              <td><code>race(promises) -&gt; any</code></td>
+              <td>Return the first settled promise result (or the first plain value).</td>
+            </tr>
           </tbody>
         </table>
 

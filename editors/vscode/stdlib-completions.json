@@ -97,6 +97,7 @@
       { "label": "monotonic", "insert": "monotonic()", "detail": "() -> float", "doc": "Process-local monotonic seconds" },
       { "label": "perf_counter", "insert": "perf_counter()", "detail": "() -> float", "doc": "Alias of monotonic()" },
       { "label": "sleep", "insert": "sleep($0)", "detail": "(seconds) -> null", "doc": "Block for seconds (int or float, >= 0)" },
+      { "label": "sleep_async", "insert": "sleep_async($0)", "detail": "(seconds) -> promise", "doc": "Sleep on a worker thread; await to join" },
       { "label": "format", "insert": "format($0)", "detail": "(ts?, fmt?) -> string", "doc": "Format timestamp (default now / %Y-%m-%d %H:%M:%S)" },
       { "label": "parse", "insert": "parse($0)", "detail": "(s, fmt?) -> float", "doc": "Parse local datetime string to unix timestamp" },
       { "label": "year", "insert": "year($0)", "detail": "(ts?) -> int", "doc": "Local year" },
@@ -137,7 +138,13 @@
       { "label": "put", "insert": "put($0)", "detail": "(url, options?) -> object", "doc": "PUT request → { status, ok, url, headers, body }" },
       { "label": "patch", "insert": "patch($0)", "detail": "(url, options?) -> object", "doc": "PATCH request → { status, ok, url, headers, body }" },
       { "label": "delete", "insert": "delete($0)", "detail": "(url, options?) -> object", "doc": "DELETE request → { status, ok, url, headers, body }" },
-      { "label": "request", "insert": "request($0)", "detail": "(url, options?) -> object", "doc": "HTTP request; options.method defaults to GET" }
+      { "label": "request", "insert": "request($0)", "detail": "(url, options?) -> object", "doc": "HTTP request; options.method defaults to GET" },
+      { "label": "get_async", "insert": "get_async($0)", "detail": "(url, options?) -> promise", "doc": "Async GET; await or all([...]) to join" },
+      { "label": "post_async", "insert": "post_async($0)", "detail": "(url, options?) -> promise", "doc": "Async POST" },
+      { "label": "put_async", "insert": "put_async($0)", "detail": "(url, options?) -> promise", "doc": "Async PUT" },
+      { "label": "patch_async", "insert": "patch_async($0)", "detail": "(url, options?) -> promise", "doc": "Async PATCH" },
+      { "label": "delete_async", "insert": "delete_async($0)", "detail": "(url, options?) -> promise", "doc": "Async DELETE" },
+      { "label": "request_async", "insert": "request_async($0)", "detail": "(url, options?) -> promise", "doc": "Async request; options.method defaults to GET" }
     ]
   },
   "test": {
@@ -436,6 +443,39 @@
       { "label": "zlib", "insert": "zlib($0)", "detail": "(text) -> string", "doc": "zlib-compress UTF-8 text as Base64" },
       { "label": "unzlib", "insert": "unzlib($0)", "detail": "(blob) -> string", "doc": "zlib-decompress Base64 blob to UTF-8 text" },
       { "label": "ratio", "insert": "ratio($0)", "detail": "(text) -> float", "doc": "gzip compressed_byte_len / utf8_byte_len" }
+    ]
+  },
+  "image": {
+    "functions": [
+      { "label": "create", "insert": "create($1, $2)", "detail": "(w, h[, color]) -> object", "doc": "Create a blank RGB image (optional fill color)" },
+      { "label": "open", "insert": "open(\"$0\")", "detail": "(path) -> object", "doc": "Load a PNG or JPEG image" },
+      { "label": "save", "insert": "save($1, \"$2\")", "detail": "(img, path) -> null", "doc": "Save image as .png / .jpg / .jpeg" },
+      { "label": "close", "insert": "close($0)", "detail": "(img) -> null", "doc": "Release an image handle" },
+      { "label": "copy", "insert": "copy($0)", "detail": "(img) -> object", "doc": "Duplicate an image" },
+      { "label": "size", "insert": "size($0)", "detail": "(img) -> object", "doc": "Return { width, height }" },
+      { "label": "get", "insert": "get($1, $2, $3)", "detail": "(img, x, y) -> int", "doc": "Read 0xRRGGBB pixel" },
+      { "label": "set", "insert": "set($1, $2, $3, $4)", "detail": "(img, x, y, color) -> null", "doc": "Write 0xRRGGBB pixel" },
+      { "label": "fill", "insert": "fill($1, $2)", "detail": "(img, color) -> null", "doc": "Fill entire image with a color" },
+      { "label": "blit", "insert": "blit($1, $2, $3, $4)", "detail": "(dst, src, x, y) -> null", "doc": "Paste src onto dst at (x, y) with clipping" },
+      { "label": "resize", "insert": "resize($1, $2, $3)", "detail": "(img, w, h) -> object", "doc": "Nearest-neighbor resize; returns a new image" },
+      { "label": "crop", "insert": "crop($1, $2, $3, $4, $5)", "detail": "(img, x, y, w, h) -> object", "doc": "Crop a rectangle; returns a new image" },
+      { "label": "flip", "insert": "flip($1, \"$2\")", "detail": "(img, axis) -> object", "doc": "Flip; axis is h, v, or hv" },
+      { "label": "rotate", "insert": "rotate($1, $2)", "detail": "(img, degrees) -> object", "doc": "Rotate by a multiple of 90°; returns a new image" },
+      { "label": "draw", "insert": "draw($1, $2, $3, $4)", "detail": "(win, img, x, y) -> null", "doc": "Blit image into a gui window at (x, y)" }
+    ]
+  },
+  "audio": {
+    "functions": [
+      { "label": "play", "insert": "play(\"$0\")", "detail": "(path[, options]) -> object", "doc": "Play a sound file; options: loop, volume" },
+      { "label": "stop", "insert": "stop($0)", "detail": "(sound) -> null", "doc": "Stop and release a sound handle" },
+      { "label": "pause", "insert": "pause($0)", "detail": "(sound) -> null", "doc": "Pause playback" },
+      { "label": "resume", "insert": "resume($0)", "detail": "(sound) -> null", "doc": "Resume a paused sound" },
+      { "label": "volume", "insert": "volume($1, $2)", "detail": "(sound, level) -> null", "doc": "Per-sound volume 0..1" },
+      { "label": "is_playing", "insert": "is_playing($0)", "detail": "(sound) -> bool", "doc": "True if the sound is actively playing" },
+      { "label": "beep", "insert": "beep($1, $2)", "detail": "(freq, duration[, options]) -> null", "doc": "Blocking sine beep (Hz, seconds)" },
+      { "label": "tone", "insert": "tone($1, $2)", "detail": "(freq, duration[, options]) -> object", "doc": "Non-blocking sine tone; returns a handle" },
+      { "label": "stop_all", "insert": "stop_all()", "detail": "() -> null", "doc": "Stop every active sound" },
+      { "label": "set_volume", "insert": "set_volume($0)", "detail": "(level) -> null", "doc": "Master volume 0..1" }
     ]
   }
 }

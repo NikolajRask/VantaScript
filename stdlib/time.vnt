@@ -7,6 +7,7 @@
 # time.now() / time.time()           -> float   # unix seconds
 # time.monotonic() / time.perf_counter() -> float  # process-local seconds
 # time.sleep(seconds)                -> null    # block (int or float, >= 0)
+# time.sleep_async(seconds)          -> promise # non-blocking sleep; await to join
 #
 # Format / parse:
 # time.format()                      -> string  # now with "%Y-%m-%d %H:%M:%S"

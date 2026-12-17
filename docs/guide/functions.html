@@ -79,8 +79,39 @@ func show(args*) {
 }</code></pre>
         <p><code>return</code> with no value yields <code>null</code>. Top-level <code>return</code> is an error.</p>
 
+        <h2>Closures</h2>
+        <p>Lambdas and nested <code>func</code>s capture enclosing locals by shared binding. Mutations inside the closure are visible to other closures from the same scope, and after the outer function returns:</p>
+        <pre class="vnt"><code>func make_counter() {
+  var n = 0
+  return () =&gt; {
+    n += 1
+    return n
+  }
+}
+
+var c = make_counter()
+print(c())   # 1
+print(c())   # 2
+
+func make_adder(n) {
+  return (x) =&gt; x + n
+}
+print(make_adder(5)(3))   # 8</code></pre>
+        <p>Globals are not captured; they are looked up normally. See <code>examples/closures_demo.vnt</code>.</p>
+
+        <h2>Async / await</h2>
+        <p>Mark functions with <code>async</code>. Calling an async function returns a <code>promise</code>. Use <code>await</code> (top-level or inside <code>async</code>) to unwrap. Concurrent I/O uses <code>fetch.*_async</code> / <code>time.sleep_async</code> plus <code>all</code> / <code>race</code>:</p>
+        <pre class="vnt"><code>async func fetch_many(urls) {
+  var ps = urls.map((u) =&gt; fetch.get_async(u))
+  return await all(ps)
+}
+
+var results = await fetch_many(["https://a", "https://b"])</code></pre>
+        <p>Sync <code>fetch.get</code> / <code>time.sleep</code> stay blocking. See <code>examples/async_fetch_demo.vnt</code>.</p>
+        <p>While <code>await</code> waits, the runtime pumps open GUI windows and lets <code>rest.listen</code> accept more requests. Prefer <code>await time.sleep_async</code> / <code>fetch.*_async</code> in REST handlers, and <code>gui.sleep</code> / <code>gui.wait</code> (or async sleep) in game loops so one slow operation does not freeze the server or window. See <code>examples/rest_async_demo.vnt</code>.</p>
+
         <h2>Builtins</h2>
-        <p>You cannot redefine or import under the names <code>print</code>, <code>range</code>, <code>len</code>, <code>str</code>, <code>int</code>, <code>float</code>, <code>type</code>, <code>read</code>, or <code>input</code>. See <a href="../builtins.html">Builtins</a>.</p>
+        <p>You cannot redefine or import under the names <code>print</code>, <code>range</code>, <code>len</code>, <code>str</code>, <code>int</code>, <code>float</code>, <code>type</code>, <code>read</code>, <code>input</code>, <code>all</code>, or <code>race</code>. See <a href="../builtins.html">Builtins</a>.</p>
 
       </article>
   <nav class="doc-pager" aria-label="Page">

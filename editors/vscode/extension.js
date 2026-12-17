@@ -15,6 +15,9 @@ const debounceTimers = new Map();
 /** @type {string | null} */
 let resolvedVantacPath = null;
 
+/** @type {import("child_process").ChildProcess | null} */
+let hoverChild = null;
+
 const DEBOUNCE_MS = 400;
 
 function loadCatalog() {
@@ -76,6 +79,8 @@ function findStdlibAliases(document) {
   if (!aliases.has("color")) aliases.set("color", "color");
   if (!aliases.has("crypto")) aliases.set("crypto", "crypto");
   if (!aliases.has("compress")) aliases.set("compress", "compress");
+  if (!aliases.has("image")) aliases.set("image", "image");
+  if (!aliases.has("audio")) aliases.set("audio", "audio");
 
   return aliases;
 }
@@ -259,7 +264,13 @@ function runDiagnostics(document) {
     return;
   }
 
-  const child = spawn(binary, ["check", "--json", "-"], {
+  const checkArgs = ["check", "--json"];
+  if (document.uri.scheme === "file") {
+    checkArgs.push("--from", document.uri.fsPath);
+  }
+  checkArgs.push("-");
+
+  const child = spawn(binary, checkArgs, {
     stdio: ["pipe", "pipe", "pipe"],
   });
 
@@ -327,12 +338,110 @@ function diagFromJson(item) {
   return diag;
 }
 
+/**
+ * @param {vscode.TextDocument} document
+ * @param {vscode.Position} position
+ * @param {vscode.CancellationToken} token
+ * @returns {Promise<vscode.Hover | undefined>}
+ */
+function provideHover(document, position, token) {
+  const binary = findVantacBinary();
+  if (!binary) return Promise.resolve(undefined);
+
+  const wordRange = document.getWordRangeAtPosition(
+    position,
+    /[A-Za-z_][\w]*/
+  );
+  if (!wordRange) return Promise.resolve(undefined);
+
+  // Cancel any in-flight hover query.
+  if (hoverChild) {
+    try {
+      hoverChild.kill();
+    } catch (_) {
+      /* ignore */
+    }
+    hoverChild = null;
+  }
+
+  const line = position.line + 1;
+  const column = position.character + 1;
+
+  return new Promise((resolve) => {
+    if (token.isCancellationRequested) {
+      resolve(undefined);
+      return;
+    }
+
+    const args = [
+      "hover",
+      "--line",
+      String(line),
+      "--column",
+      String(column),
+      "--json",
+    ];
+    // Pass the document path so relative imports resolve for type hover.
+    if (document.uri.scheme === "file") {
+      args.push("--from", document.uri.fsPath);
+    }
+    args.push("-");
+
+    const child = spawn(binary, args, {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    hoverChild = child;
+
+    let stdout = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+    });
+
+    const finish = (result) => {
+      if (hoverChild === child) hoverChild = null;
+      resolve(result);
+    };
+
+    child.on("error", () => finish(undefined));
+    token.onCancellationRequested(() => {
+      try {
+        child.kill();
+      } catch (_) {
+        /* ignore */
+      }
+      finish(undefined);
+    });
+
+    child.on("close", () => {
+      try {
+        const parsed = JSON.parse(stdout || "{}");
+        if (!parsed || typeof parsed.contents !== "string") {
+          finish(undefined);
+          return;
+        }
+        const md = new vscode.MarkdownString();
+        md.appendCodeblock(parsed.contents, "vantascript");
+        finish(new vscode.Hover(md, wordRange));
+      } catch (_) {
+        finish(undefined);
+      }
+    });
+
+    child.stdin.write(document.getText());
+    child.stdin.end();
+  });
+}
+
 function activate(context) {
   const selector = { language: "vantascript", scheme: "*" };
 
   diagnosticCollection =
     vscode.languages.createDiagnosticCollection("vantascript");
   context.subscriptions.push(diagnosticCollection);
+
+  const hoverProvider = vscode.languages.registerHoverProvider(selector, {
+    provideHover,
+  });
 
   const memberProvider = vscode.languages.registerCompletionItemProvider(
     selector,
@@ -369,7 +478,7 @@ function activate(context) {
           return undefined;
         }
 
-        return ["math", "random", "time", "json", "fetch", "test", "gui", "game", "chess", "graph", "rest", "sqlite", "fs", "stats", "os", "path", "regex", "csv", "base64", "hash", "uuid", "color", "crypto", "compress"].map((name) => {
+        return ["math", "random", "time", "json", "fetch", "test", "gui", "game", "chess", "graph", "rest", "sqlite", "fs", "stats", "os", "path", "regex", "csv", "base64", "hash", "uuid", "color", "crypto", "compress", "image", "audio"].map((name) => {
           const item = new vscode.CompletionItem(
             name,
             vscode.CompletionItemKind.Module
@@ -400,6 +509,8 @@ function activate(context) {
             color: "Native color module — pack/unpack 0xRRGGBB for gui",
             crypto: "Native crypto module — AES-GCM, HMAC-SHA256, and CSPRNG",
             compress: "Native compress module — gzip and zlib text compression",
+            image: "Native image module — load/save RGB images, pixels, transforms, gui draw",
+            audio: "Native audio module — play files and generate sine tones",
           };
           item.documentation = new vscode.MarkdownString(docs[name]);
           item.insertText = name;
@@ -412,6 +523,7 @@ function activate(context) {
   );
 
   context.subscriptions.push(
+    hoverProvider,
     memberProvider,
     importProvider,
     vscode.commands.registerCommand("vantascript.runFile", runFile),

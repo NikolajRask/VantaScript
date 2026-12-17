@@ -1,0 +1,31 @@
+# Concurrent HTTP with async/await.
+# Start several fetches, then join with `all` so wall time ≈ slowest request.
+
+import fetch from "fetch"
+import time from "time"
+
+async func fetch_many(urls) {
+  var promises = urls.map((u) => fetch.get_async(u))
+  return await all(promises)
+}
+
+var urls = [
+  "https://httpbin.org/delay/1",
+  "https://httpbin.org/delay/1",
+]
+
+var t0 = time.monotonic()
+var results = await fetch_many(urls)
+var elapsed = time.monotonic() - t0
+
+print("statuses:", results.map((r) => r.status))
+print("elapsed_s:", elapsed)
+# Overlapping requests should finish well under 2s sequential time.
+print("overlapped:", elapsed < 1.8)
+
+# Non-network overlap demo (no internet required):
+var a = time.sleep_async(0.05)
+var b = time.sleep_async(0.05)
+var t1 = time.monotonic()
+await all([a, b])
+print("sleep_all:", time.monotonic() - t1)

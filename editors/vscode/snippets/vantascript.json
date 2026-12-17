@@ -33,5 +33,14 @@
     "prefix": "builtin",
     "body": "builtin ${1:name}(${2:args})${3: -> ${4:type}}",
     "description": "Declare a builtin signature (catalog / docs)"
+  },
+  "enum": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Name} = {",
+      "  ${2:Member},",
+      "}"
+    ],
+    "description": "Declare a string-backed enum"
   }
 }

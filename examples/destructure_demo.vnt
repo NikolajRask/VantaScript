@@ -1,0 +1,35 @@
+var point = (10, 20)
+var (x, y) = point
+print(x, y)
+
+const [a, b] = [1, 2]
+print(a, b)
+
+var person = { name: "Ada", age: 36 }
+var { name, age } = person
+print(name, age)
+
+var { name: n, age: years } = person
+print(n, years)
+
+var nested = { point: (1, 2) }
+var { point: (px, py) } = nested
+print(px, py)
+
+for (u, v) in [(1, 2), (3, 4)] {
+  print(u, v)
+}
+
+var people = [
+  { name: "Ada", age: 36 },
+  { name: "Grace", age: 85 },
+]
+for { name, age } in people {
+  print(name, age)
+}
+
+match person {
+  case { name: "Ada", age: ?years } { print("matched Ada", years) }
+  case { name, age } { print(name, age) }
+  default { print("no") }
+}

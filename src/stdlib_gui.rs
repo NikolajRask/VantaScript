@@ -12,10 +12,11 @@
 //! ```
 
 use crate::error::{Result, VantaError};
-use crate::interpreter::Value;
+use crate::interpreter::{Interpreter, Value};
 use minifb::{Key, MouseButton, MouseMode, Window, WindowOptions};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 pub const GUI_MODULE_KEY: &str = "vanta:stdlib:gui";
 
@@ -39,6 +40,8 @@ pub const GUI_EXPORTS: &[&str] = &[
     "label",
     "checkbox",
     "slider",
+    "sleep",
+    "wait",
 ];
 
 pub fn gui_export_set() -> HashSet<String> {
@@ -70,11 +73,85 @@ pub fn call_gui(name: &str, values: &[Value]) -> Result<Value> {
         "label" => gui_label(values),
         "checkbox" => gui_checkbox(values),
         "slider" => gui_slider(values),
+        "sleep" => gui_sleep(values),
+        "wait" => gui_wait(values),
         other => Err(VantaError::new(
             format!("`{other}` is not exported by module `gui`"),
             1,
             1,
         )),
+    }
+}
+
+/// Pump OS events for every open window so `await` / sleeps don't freeze the UI.
+pub fn pump_all_windows() {
+    let _ = with_registry(|reg| {
+        for w in reg.windows.values_mut() {
+            if !w.open {
+                continue;
+            }
+            if !w.window.is_open() {
+                w.open = false;
+                continue;
+            }
+            w.window.update();
+            if !w.window.is_open() {
+                w.open = false;
+            }
+        }
+        Ok(())
+    });
+}
+
+fn gui_sleep(values: &[Value]) -> Result<Value> {
+    expect_arity("gui.sleep", values, 2, 2)?;
+    let id = as_window_id("gui.sleep", &values[0])?;
+    // Ensure the window exists (and stays pumped).
+    with_window(id, |_| Ok(()))?;
+    let secs = match &values[1] {
+        Value::Number(n) => *n as f64,
+        Value::Float(n) => *n,
+        other => {
+            return Err(VantaError::new(
+                format!(
+                    "`gui.sleep` expected seconds as int/float, got `{}`",
+                    other.type_name()
+                ),
+                1,
+                1,
+            ));
+        }
+    };
+    if secs < 0.0 {
+        return Err(VantaError::new(
+            "`gui.sleep` expected seconds >= 0",
+            1,
+            1,
+        ));
+    }
+    wait_promise(crate::stdlib_time::spawn_sleep_promise(secs))
+}
+
+fn gui_wait(values: &[Value]) -> Result<Value> {
+    expect_arity("gui.wait", values, 2, 2)?;
+    let id = as_window_id("gui.wait", &values[0])?;
+    with_window(id, |_| Ok(()))?;
+    wait_promise(values[1].clone())
+}
+
+fn wait_promise(value: Value) -> Result<Value> {
+    let Value::Promise(cell) = value else {
+        return Ok(value);
+    };
+    loop {
+        if let Some(settled) = Interpreter::<std::io::Sink>::try_settle_promise_cell(&cell) {
+            return match settled {
+                Ok(v) => Ok(v),
+                Err(msg) => Err(VantaError::new(msg, 1, 1)),
+            };
+        }
+        pump_all_windows();
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -165,6 +242,45 @@ where
             VantaError::new(format!("gui: unknown window id `{id}`"), 1, 1)
         })?;
         f(win)
+    })
+}
+
+/// Blit an RGB `0xRRGGBB` buffer into a gui window (used by `image.draw`).
+/// Out-of-bounds source pixels are clipped.
+pub fn blit_rgb(
+    win_id: i64,
+    dst_x: i64,
+    dst_y: i64,
+    pixels: &[u32],
+    src_w: usize,
+    src_h: usize,
+) -> Result<()> {
+    if src_w == 0 || src_h == 0 {
+        return Ok(());
+    }
+    if pixels.len() < src_w.saturating_mul(src_h) {
+        return Err(VantaError::new(
+            "gui.blit_rgb: pixel buffer shorter than width * height",
+            1,
+            1,
+        ));
+    }
+    with_window(win_id, |w| {
+        for sy in 0..src_h {
+            for sx in 0..src_w {
+                let dx = dst_x + sx as i64;
+                let dy = dst_y + sy as i64;
+                put_pixel(
+                    &mut w.buffer,
+                    w.width,
+                    w.height,
+                    dx,
+                    dy,
+                    pixels[sy * src_w + sx],
+                );
+            }
+        }
+        Ok(())
     })
 }
 

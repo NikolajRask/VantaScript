@@ -9,13 +9,14 @@
 //! ```
 
 use crate::error::{Result, VantaError};
-use crate::interpreter::{FunctionObject, Interpreter, Value};
+use crate::interpreter::{FunctionObject, Interpreter, PromiseState, Value};
 use crate::stdlib_json;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::rc::Rc;
-use tiny_http::{Header, Method, Response, Server, StatusCode};
+use std::time::Duration;
+use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 pub const REST_MODULE_KEY: &str = "vanta:stdlib:rest";
 
@@ -56,6 +57,33 @@ pub fn listen<W: Write>(interp: &mut Interpreter<W>, values: &[Value]) -> Result
     serve(interp, values, None)
 }
 
+struct PendingResponse {
+    request: Request,
+    promise: Rc<RefCell<PromiseState>>,
+}
+
+struct RestLoopState {
+    server: Server,
+    app_id: i64,
+    pending: Vec<PendingResponse>,
+    /// Completed responses counted toward `max_requests`.
+    completed: usize,
+    max_requests: Option<usize>,
+}
+
+thread_local! {
+    static ACTIVE_LOOP: RefCell<Option<Rc<RefCell<RestLoopState>>>> = const { RefCell::new(None) };
+}
+
+/// Called from `await` while a handler is blocked on I/O — keeps accepting/polling.
+pub fn await_tick<W: Write>(interp: &mut Interpreter<W>) -> Result<()> {
+    let shared = ACTIVE_LOOP.with(|slot| slot.borrow().clone());
+    let Some(shared) = shared else {
+        return Ok(());
+    };
+    tick_once(interp, &shared)
+}
+
 fn serve<W: Write>(
     interp: &mut Interpreter<W>,
     values: &[Value],
@@ -81,64 +109,167 @@ fn serve<W: Write>(
         )
     })?;
 
-    let mut served = 0usize;
-    for mut request in server.incoming_requests() {
-        let method = method_name(request.method());
-        let raw_url = request.url().to_string();
-        let (path, query) = split_url(&raw_url);
+    let shared = Rc::new(RefCell::new(RestLoopState {
+        server,
+        app_id,
+        pending: Vec::new(),
+        completed: 0,
+        max_requests,
+    }));
 
-        let mut header_fields = HashMap::new();
-        for header in request.headers() {
-            let key = header.field.as_str().as_str().to_ascii_lowercase();
-            let value = header.value.as_str().to_string();
-            header_fields.insert(key, Value::String(value));
+    ACTIVE_LOOP.with(|slot| {
+        *slot.borrow_mut() = Some(Rc::clone(&shared));
+    });
+
+    let result = (|| {
+        loop {
+            tick_once(interp, &shared)?;
+            let state = shared.borrow();
+            if let Some(max) = state.max_requests {
+                if state.completed >= max {
+                    break;
+                }
+            }
+            drop(state);
+            // Idle briefly so await_tick / clients can progress without busy-spinning.
+            std::thread::sleep(Duration::from_millis(1));
         }
+        Ok(Value::Null)
+    })();
 
-        let mut body = String::new();
-        let _ = request.as_reader().read_to_string(&mut body);
+    ACTIVE_LOOP.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
 
-        let mut req_fields = HashMap::new();
-        req_fields.insert("method".into(), Value::String(method.clone()));
-        req_fields.insert("path".into(), Value::String(path.clone()));
-        req_fields.insert("query".into(), Value::String(query));
-        req_fields.insert(
-            "headers".into(),
-            Value::Object {
-                fields: header_fields,
-                interface_name: None,
-                blueprint_name: None,
-            },
-        );
-        req_fields.insert("body".into(), Value::String(body));
-        let req_value = Value::Object {
-            fields: req_fields,
-            interface_name: None,
-            blueprint_name: None,
-        };
+    result
+}
 
-        let handler = find_handler(app_id, &method, &path);
-        let response = match handler {
-            Some(handler) => match interp.call_function(&handler, vec![req_value]) {
-                Ok(value) => match value_to_http_response(value) {
-                    Ok(resp) => resp,
-                    Err(err) => error_response(500, &err.message),
-                },
-                Err(err) => error_response(500, &err.message),
-            },
-            None => error_response(404, "Not Found"),
-        };
+fn tick_once<W: Write>(
+    interp: &mut Interpreter<W>,
+    shared: &Rc<RefCell<RestLoopState>>,
+) -> Result<()> {
+    poll_pending(interp, shared)?;
 
-        let _ = request.respond(response);
+    // Accept without blocking forever so pending I/O keeps moving.
+    let next = {
+        let state = shared.borrow();
+        if let Some(max) = state.max_requests {
+            if state.completed >= max {
+                return Ok(());
+            }
+        }
+        state
+            .server
+            .recv_timeout(Duration::from_millis(5))
+            .unwrap_or(None)
+    };
 
-        served += 1;
-        if let Some(max) = max_requests {
-            if served >= max {
-                break;
+    if let Some(request) = next {
+        start_request(interp, shared, request)?;
+    }
+    Ok(())
+}
+
+fn poll_pending<W: Write>(
+    interp: &mut Interpreter<W>,
+    shared: &Rc<RefCell<RestLoopState>>,
+) -> Result<()> {
+    let mut still = Vec::new();
+    let pending = std::mem::take(&mut shared.borrow_mut().pending);
+    for PendingResponse { request, promise } in pending {
+        match Interpreter::<W>::try_settle_promise_cell(&promise) {
+            None => still.push(PendingResponse { request, promise }),
+            Some(Ok(value)) => {
+                finish_response(shared, request, value);
+            }
+            Some(Err(msg)) => {
+                finish_raw(shared, request, error_response(500, &msg));
             }
         }
     }
+    shared.borrow_mut().pending.append(&mut still);
+    let _ = interp; // settle helpers are static; keep signature for future use
+    Ok(())
+}
 
-    Ok(Value::Null)
+fn start_request<W: Write>(
+    interp: &mut Interpreter<W>,
+    shared: &Rc<RefCell<RestLoopState>>,
+    mut request: Request,
+) -> Result<()> {
+    let app_id = shared.borrow().app_id;
+    let method = method_name(request.method());
+    let raw_url = request.url().to_string();
+    let (path, query) = split_url(&raw_url);
+
+    let mut header_fields = HashMap::new();
+    for header in request.headers() {
+        let key = header.field.as_str().as_str().to_ascii_lowercase();
+        let value = header.value.as_str().to_string();
+        header_fields.insert(key, Value::String(value));
+    }
+
+    let mut body = String::new();
+    let _ = std::io::Read::read_to_string(&mut request.as_reader(), &mut body);
+
+    let mut req_fields = HashMap::new();
+    req_fields.insert("method".into(), Value::String(method.clone()));
+    req_fields.insert("path".into(), Value::String(path.clone()));
+    req_fields.insert("query".into(), Value::String(query));
+    req_fields.insert(
+        "headers".into(),
+        Value::Object {
+            fields: header_fields,
+            interface_name: None,
+            blueprint_name: None,
+        },
+    );
+    req_fields.insert("body".into(), Value::String(body));
+    let req_value = Value::Object {
+        fields: req_fields,
+        interface_name: None,
+        blueprint_name: None,
+    };
+
+    let Some(handler) = find_handler(app_id, &method, &path) else {
+        finish_raw(shared, request, error_response(404, "Not Found"));
+        return Ok(());
+    };
+
+    let outcome = interp.call_function(&handler, vec![req_value]);
+
+    match outcome {
+        Ok(Value::Promise(cell)) => match Interpreter::<W>::try_settle_promise_cell(&cell) {
+            Some(Ok(value)) => finish_response(shared, request, value),
+            Some(Err(msg)) => finish_raw(shared, request, error_response(500, &msg)),
+            None => {
+                shared.borrow_mut().pending.push(PendingResponse {
+                    request,
+                    promise: cell,
+                });
+            }
+        },
+        Ok(value) => finish_response(shared, request, value),
+        Err(err) => finish_raw(shared, request, error_response(500, &err.message)),
+    }
+    Ok(())
+}
+
+fn finish_response(shared: &Rc<RefCell<RestLoopState>>, request: Request, value: Value) {
+    let response = match value_to_http_response(value) {
+        Ok(resp) => resp,
+        Err(err) => error_response(500, &err.message),
+    };
+    finish_raw(shared, request, response);
+}
+
+fn finish_raw(
+    shared: &Rc<RefCell<RestLoopState>>,
+    request: Request,
+    response: Response<std::io::Cursor<Vec<u8>>>,
+) {
+    let _ = request.respond(response);
+    shared.borrow_mut().completed += 1;
 }
 
 // ─── Registry ────────────────────────────────────────────────────────────────
@@ -513,23 +644,32 @@ mod tests {
     use std::time::Duration;
 
     fn empty_handler() -> Rc<FunctionObject> {
-        Rc::new(FunctionObject {
-            name: "handler".into(),
-            params: vec![Param {
+        Rc::new(FunctionObject::plain(
+            "handler".into(),
+            vec![Param {
                 name: "req".into(),
                 type_annotation: None,
                 optional: false,
                 variadic: false,
                 default: None,
             }],
-            return_type: None,
-            body: vec![Stmt::Return(Some(crate::ast::Expr::Object {
-                fields: vec![
-                    ("status".into(), crate::ast::Expr::Number(200)),
-                    ("body".into(), crate::ast::Expr::String("ok".into())),
-                ],
-            }))],
-        })
+            None,
+            vec![Stmt::Return {
+                value: Some(crate::ast::Expr::Object {
+                    fields: vec![
+                        crate::ast::ObjectField::Field(
+                            "status".into(),
+                            crate::ast::Expr::Number(200),
+                        ),
+                        crate::ast::ObjectField::Field(
+                            "body".into(),
+                            crate::ast::Expr::String("ok".into()),
+                        ),
+                    ],
+                }),
+                span: crate::ast::Span::at(1, 1),
+            }],
+        ))
     }
 
     #[test]
@@ -590,5 +730,79 @@ mod tests {
 
         let body = client.join().unwrap();
         assert_eq!(body, "ok");
+    }
+
+    #[test]
+    fn serve_concurrent_async_handlers() {
+        use crate::lexer::Lexer;
+        use crate::parser::Parser;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+
+        // `deep` tracks nested in-flight handlers; overlap is set if a second
+        // handler starts while the first is still awaiting.
+        let source = r#"
+import rest from "rest"
+import time from "time"
+
+var app = rest.create()
+var deep = 0
+var overlapped = False
+
+rest.get(app, "/slow", async (req) => {
+  deep = deep + 1
+  if deep > 1 {
+    overlapped = True
+  }
+  await time.sleep_async(0.15)
+  deep = deep - 1
+  if overlapped {
+    return "overlap"
+  }
+  return "solo"
+})
+"#;
+        let mut interp = Interpreter::with_writer(Cursor::new(Vec::new()));
+        let tokens = Lexer::new(source).tokenize().unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        interp.interpret(&program).unwrap();
+
+        let app = interp.test_global("app").expect("app binding");
+
+        let barrier = Arc::new(Barrier::new(3));
+        let mut clients = Vec::new();
+        for delay_ms in [40_u64, 70] {
+            let barrier_client = Arc::clone(&barrier);
+            clients.push(thread::spawn(move || {
+                barrier_client.wait();
+                thread::sleep(Duration::from_millis(delay_ms));
+                ureq::get(&format!("http://127.0.0.1:{port}/slow"))
+                    .timeout(Duration::from_secs(3))
+                    .call()
+                    .unwrap()
+                    .into_string()
+                    .unwrap()
+            }));
+        }
+
+        barrier.wait();
+        serve(
+            &mut interp,
+            &[app, Value::Number(port as i64)],
+            Some(2),
+        )
+        .unwrap();
+
+        let bodies: Vec<String> = clients
+            .into_iter()
+            .map(|c| c.join().unwrap())
+            .collect();
+        assert!(
+            bodies.iter().any(|b| b == "overlap"),
+            "expected overlapping handlers, bodies={bodies:?}, overlapped={:?}",
+            interp.test_global("overlapped")
+        );
     }
 }

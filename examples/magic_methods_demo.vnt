@@ -40,6 +40,8 @@ blueprint Vec2 {
   }
 }
 
+
+
 var a = Vec2(3, 4)
 var b = Vec2(3, 4)
 var c = Vec2(1, 2)

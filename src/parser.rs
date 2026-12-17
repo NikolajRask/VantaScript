@@ -1,7 +1,8 @@
 use crate::ast::{
-    AssignOp, AssignTarget, BinaryOp, BlueprintField, BlueprintMethod, BlueprintParent, CasePattern,
-    DataBlueprintField, ExportStarKind, Expr, ImportKind, InterpPart, MatchArm, Param, Program,
-    Span, Stmt, TryCatch, TypeExpr, Visibility,
+    ArrayElem, AssignOp, AssignTarget, BinaryOp, BindingPattern, BlueprintField, BlueprintMethod,
+    BlueprintParent, CasePattern, DataBlueprintField, EnumVariant, ExportStarKind, Expr, ForBinders,
+    ImportKind, InterpPart, MatchArm, ObjectField, Param, Program, Span, Stmt, TryCatch, TypeExpr,
+    Visibility,
 };
 use crate::error::{Result, VantaError};
 use crate::token::{StringPart, Token, TokenKind};
@@ -42,7 +43,7 @@ impl Parser {
             return self.parse_builtin_decl();
         }
         if self.check(&TokenKind::Interface) {
-            return self.parse_interface();
+            return self.parse_interface(false);
         }
         if self.check(&TokenKind::Data) {
             return self.parse_data_blueprint();
@@ -53,8 +54,21 @@ impl Parser {
         if self.check(&TokenKind::Magic) {
             return self.parse_magic();
         }
+        if self.check(&TokenKind::Async) {
+            self.advance();
+            self.skip_newlines();
+            if !self.check(&TokenKind::Func) {
+                let tok = self.peek();
+                return Err(VantaError::new(
+                    "expected `func` after `async`",
+                    tok.line,
+                    tok.column,
+                ));
+            }
+            return self.parse_func(false, true);
+        }
         if self.check(&TokenKind::Func) {
-            return self.parse_func(false);
+            return self.parse_func(false, false);
         }
         if self.check(&TokenKind::Global) {
             return self.parse_global();
@@ -95,7 +109,10 @@ impl Parser {
             return self.parse_assign();
         }
         if self.is_type_alias_start() {
-            return self.parse_type_alias();
+            return self.parse_type_alias(false);
+        }
+        if self.is_enum_start() {
+            return self.parse_enum();
         }
         if self.is_read_statement_start() {
             return self.parse_read();
@@ -110,12 +127,18 @@ impl Parser {
             && matches!(self.peek_at(2).kind, TokenKind::Equal)
     }
 
+    /// Contextual `enum` (Identifier), so `enum` can still be used as a name elsewhere.
+    fn is_enum_start(&self) -> bool {
+        matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "enum")
+            && matches!(self.peek_at(1).kind, TokenKind::Identifier(_))
+    }
+
     fn is_read_statement_start(&self) -> bool {
         matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "read")
             && matches!(self.peek_at(1).kind, TokenKind::String(_))
     }
 
-    fn parse_type_alias(&mut self) -> Result<Stmt> {
+    fn parse_type_alias(&mut self, exported: bool) -> Result<Stmt> {
         // Contextual `type` keyword (Identifier), so `type()` builtin still works.
         self.advance();
         let name_tok = self.peek().clone();
@@ -131,7 +154,135 @@ impl Parser {
         self.expect(&TokenKind::Equal)?;
         self.skip_newlines();
         let ty = self.parse_type()?;
-        Ok(Stmt::TypeAlias { name, ty })
+        Ok(Stmt::TypeAlias {
+            name,
+            ty,
+            exported,
+        })
+    }
+
+    fn parse_enum(&mut self) -> Result<Stmt> {
+        // Contextual `enum` keyword (Identifier).
+        let enum_tok = self.advance().clone();
+        self.skip_newlines();
+
+        let name_tok = self.peek().clone();
+        let TokenKind::Identifier(name) = &name_tok.kind else {
+            return Err(VantaError::new(
+                "expected enum name after `enum`",
+                name_tok.line,
+                name_tok.column,
+            ));
+        };
+        let name = name.clone();
+        self.advance();
+        self.skip_newlines();
+
+        self.expect(&TokenKind::Equal).map_err(|_| {
+            VantaError::new(
+                format!("expected `=` after enum name `{name}`"),
+                name_tok.line,
+                name_tok.column,
+            )
+        })?;
+        self.skip_newlines();
+
+        self.expect(&TokenKind::LeftBrace).map_err(|_| {
+            VantaError::new(
+                "expected `{` to start enum body",
+                enum_tok.line,
+                enum_tok.column,
+            )
+        })?;
+
+        let mut variants = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            self.skip_newlines();
+            if self.check(&TokenKind::RightBrace) || self.is_at_end() {
+                break;
+            }
+
+            let variant_tok = self.peek().clone();
+            let TokenKind::Identifier(variant_name) = &variant_tok.kind else {
+                return Err(VantaError::new(
+                    "expected variant name in enum body",
+                    variant_tok.line,
+                    variant_tok.column,
+                ));
+            };
+            let variant_name = variant_name.clone();
+            if !seen.insert(variant_name.clone()) {
+                return Err(VantaError::new(
+                    format!("duplicate enum variant `{variant_name}`"),
+                    variant_tok.line,
+                    variant_tok.column,
+                ));
+            }
+            self.advance();
+            self.skip_newlines();
+
+            let value = if self.check(&TokenKind::Equal) {
+                self.advance();
+                self.skip_newlines();
+                Some(self.parse_enum_variant_value(&variant_name)?)
+            } else {
+                None
+            };
+
+            variants.push(EnumVariant {
+                name: variant_name,
+                value,
+            });
+
+            self.skip_newlines();
+            if self.check(&TokenKind::Comma) {
+                self.advance();
+            }
+        }
+
+        self.expect(&TokenKind::RightBrace).map_err(|_| {
+            VantaError::new(
+                "expected `}` to close enum body",
+                enum_tok.line,
+                enum_tok.column,
+            )
+        })?;
+
+        Ok(Stmt::Enum { name, variants })
+    }
+
+    fn parse_enum_variant_value(&mut self, variant_name: &str) -> Result<Expr> {
+        let tok = self.peek().clone();
+        match &tok.kind {
+            TokenKind::String(s) => {
+                self.advance();
+                Ok(Expr::String(s.clone()))
+            }
+            TokenKind::Number(n) => {
+                self.advance();
+                Ok(Expr::Number(*n))
+            }
+            TokenKind::Float(f) => {
+                self.advance();
+                Ok(Expr::Float(*f))
+            }
+            TokenKind::Bool(b) => {
+                self.advance();
+                Ok(Expr::Bool(*b))
+            }
+            TokenKind::Null => {
+                self.advance();
+                Ok(Expr::Null)
+            }
+            _ => Err(VantaError::new(
+                format!(
+                    "enum variant `{variant_name}` value must be a string, number, bool, or null literal"
+                ),
+                tok.line,
+                tok.column,
+            )),
+        }
     }
 
     fn parse_read(&mut self) -> Result<Stmt> {
@@ -191,9 +342,17 @@ impl Parser {
                     self.advance();
                     return Ok(Stmt::ExportStar(ExportStarKind::Vars));
                 }
+                if self.check(&TokenKind::Interface) {
+                    self.advance();
+                    return Ok(Stmt::ExportStar(ExportStarKind::Interfaces));
+                }
+                if matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "type") {
+                    self.advance();
+                    return Ok(Stmt::ExportStar(ExportStarKind::Types));
+                }
                 let tok = self.peek();
                 return Err(VantaError::new(
-                    "expected `func` or `var` after `export *:`",
+                    "expected `func`, `var`, `interface`, or `type` after `export *:`",
                     tok.line,
                     tok.column,
                 ));
@@ -201,17 +360,36 @@ impl Parser {
             return Ok(Stmt::ExportStar(ExportStarKind::All));
         }
 
+        if self.check(&TokenKind::Async) {
+            self.advance();
+            self.skip_newlines();
+            if !self.check(&TokenKind::Func) {
+                let tok = self.peek();
+                return Err(VantaError::new(
+                    "expected `func` after `async`",
+                    tok.line,
+                    tok.column,
+                ));
+            }
+            return self.parse_func(true, true);
+        }
         if self.check(&TokenKind::Func) {
-            return self.parse_func(true);
+            return self.parse_func(true, false);
         }
         if self.check(&TokenKind::Var) || self.check(&TokenKind::Const) {
             return self.parse_binding(true, false);
+        }
+        if self.check(&TokenKind::Interface) {
+            return self.parse_interface(true);
+        }
+        if self.is_type_alias_start() {
+            return self.parse_type_alias(true);
         }
 
         let name_tok = self.peek().clone();
         let TokenKind::Identifier(name) = &name_tok.kind else {
             return Err(VantaError::new(
-                "expected `*`, `func`, `var`, `const`, or name after `export`",
+                "expected `*`, `func`, `var`, `const`, `interface`, `type`, or name after `export`",
                 export_tok.line,
                 export_tok.column,
             ));
@@ -239,7 +417,33 @@ impl Parser {
             };
             let name = name.clone();
             self.advance();
-            ImportKind::Named(name)
+
+            // `import i:Name` / `import t:Name` — typed imports.
+            if (name == "i" || name == "t") && self.check(&TokenKind::Colon) {
+                self.advance();
+                self.skip_newlines();
+                let type_tok = self.peek().clone();
+                let TokenKind::Identifier(type_name) = &type_tok.kind else {
+                    return Err(VantaError::new(
+                        if name == "i" {
+                            "expected interface name after `import i:`"
+                        } else {
+                            "expected type alias name after `import t:`"
+                        },
+                        type_tok.line,
+                        type_tok.column,
+                    ));
+                };
+                let type_name = type_name.clone();
+                self.advance();
+                if name == "i" {
+                    ImportKind::Interface(type_name)
+                } else {
+                    ImportKind::TypeAlias(type_name)
+                }
+            } else {
+                ImportKind::Named(name)
+            }
         };
 
         self.skip_newlines();
@@ -263,6 +467,7 @@ impl Parser {
         // `import name from "path"` (no `as`) loads the whole module as `name`.
         // `import name from "path" as alias` imports the named export.
         // `import * from "path" as alias` always requires `as`.
+        // `import i:Name` / `import t:Name` bind locally as Name unless `as` is given.
         let (kind, alias) = if self.check(&TokenKind::As) {
             self.advance();
             self.skip_newlines();
@@ -287,6 +492,14 @@ impl Parser {
                     ));
                 }
                 ImportKind::Named(name) => (ImportKind::Star, name),
+                ImportKind::Interface(name) => {
+                    let local = name.clone();
+                    (ImportKind::Interface(name), local)
+                }
+                ImportKind::TypeAlias(name) => {
+                    let local = name.clone();
+                    (ImportKind::TypeAlias(name), local)
+                }
             }
         };
 
@@ -294,12 +507,19 @@ impl Parser {
     }
 
     fn parse_return(&mut self) -> Result<Stmt> {
-        self.advance(); // return
+        let return_tok = self.advance().clone(); // return
+        let span = Span::from_token_len(return_tok.line, return_tok.column, "return".len());
         if self.can_start_expression() {
             let value = self.parse_expression()?;
-            Ok(Stmt::Return(Some(value)))
+            Ok(Stmt::Return {
+                value: Some(value),
+                span,
+            })
         } else {
-            Ok(Stmt::Return(None))
+            Ok(Stmt::Return {
+                value: None,
+                span,
+            })
         }
     }
 
@@ -330,6 +550,10 @@ impl Parser {
                 | TokenKind::LeftBracket
                 | TokenKind::LeftBrace
                 | TokenKind::Minus
+                | TokenKind::Not
+                | TokenKind::Bang
+                | TokenKind::Await
+                | TokenKind::Async
         )
     }
 
@@ -436,19 +660,22 @@ impl Parser {
         let keyword_name = if mutable { "var" } else { "const" };
         self.skip_newlines();
 
-        let name_tok = self.peek().clone();
-        let TokenKind::Identifier(name) = &name_tok.kind else {
-            return Err(VantaError::new(
-                format!("expected variable name after `{keyword_name}`"),
-                name_tok.line,
-                name_tok.column,
-            ));
-        };
-        let name = name.clone();
-        self.advance();
+        let start = self.peek().clone();
+        let pattern = self.parse_binding_pattern().map_err(|err| {
+            if err.message.starts_with("expected") {
+                VantaError::new(
+                    format!("expected variable name or pattern after `{keyword_name}`"),
+                    start.line,
+                    start.column,
+                )
+            } else {
+                err
+            }
+        })?;
 
         let mut type_annotation = None;
-        if self.check(&TokenKind::Colon) {
+        // Type annotations only on simple `var name: T = …` bindings.
+        if matches!(pattern, BindingPattern::Name(_)) && self.check(&TokenKind::Colon) {
             self.advance();
             self.skip_newlines();
             type_annotation = Some(self.parse_type()?);
@@ -465,9 +692,9 @@ impl Parser {
         self.skip_newlines();
 
         let initializer = self.parse_expression()?;
-        let span = Span::from_token_len(name_tok.line, name_tok.column, name.len());
+        let span = Span::at(start.line, start.column);
         Ok(Stmt::Var {
-            name,
+            pattern,
             mutable,
             type_annotation,
             initializer,
@@ -475,6 +702,108 @@ impl Parser {
             global,
             span,
         })
+    }
+
+    fn parse_binding_pattern(&mut self) -> Result<BindingPattern> {
+        let tok = self.peek().clone();
+        match &tok.kind {
+            TokenKind::Identifier(name) => {
+                let name = name.clone();
+                self.advance();
+                Ok(BindingPattern::Name(name))
+            }
+            TokenKind::LeftParen => self.parse_binding_tuple_pattern(false),
+            TokenKind::LeftBracket => self.parse_binding_tuple_pattern(true),
+            TokenKind::LeftBrace => self.parse_binding_object_pattern(),
+            _ => Err(VantaError::new(
+                "expected binding pattern",
+                tok.line,
+                tok.column,
+            )),
+        }
+    }
+
+    fn parse_binding_tuple_pattern(&mut self, brackets: bool) -> Result<BindingPattern> {
+        let open = self.advance().clone();
+        let (open_ch, close_kind, close_ch) = if brackets {
+            ('[', TokenKind::RightBracket, ']')
+        } else {
+            ('(', TokenKind::RightParen, ')')
+        };
+        self.skip_newlines();
+        let mut elements = Vec::new();
+        if !self.check(&close_kind) {
+            loop {
+                self.skip_newlines();
+                elements.push(self.parse_binding_pattern()?);
+                self.skip_newlines();
+                if self.check(&TokenKind::Comma) {
+                    self.advance();
+                    self.skip_newlines();
+                    if self.check(&close_kind) {
+                        break;
+                    }
+                    continue;
+                }
+                break;
+            }
+        }
+        self.expect(&close_kind).map_err(|_| {
+            VantaError::new(
+                format!("expected `{close_ch}` to close `{open_ch}…{close_ch}` binding pattern"),
+                open.line,
+                open.column,
+            )
+        })?;
+        Ok(BindingPattern::Tuple(elements))
+    }
+
+    fn parse_binding_object_pattern(&mut self) -> Result<BindingPattern> {
+        let brace = self.advance().clone();
+        self.skip_newlines();
+        let mut fields = Vec::new();
+        if !self.check(&TokenKind::RightBrace) {
+            loop {
+                self.skip_newlines();
+                let key_tok = self.peek().clone();
+                let TokenKind::Identifier(field) = &key_tok.kind else {
+                    return Err(VantaError::new(
+                        "expected field name in object binding pattern",
+                        key_tok.line,
+                        key_tok.column,
+                    ));
+                };
+                let field = field.clone();
+                self.advance();
+                self.skip_newlines();
+                let pattern = if self.check(&TokenKind::Colon) {
+                    self.advance();
+                    self.skip_newlines();
+                    self.parse_binding_pattern()?
+                } else {
+                    BindingPattern::Name(field.clone())
+                };
+                fields.push((field, pattern));
+                self.skip_newlines();
+                if self.check(&TokenKind::Comma) {
+                    self.advance();
+                    self.skip_newlines();
+                    if self.check(&TokenKind::RightBrace) {
+                        break;
+                    }
+                    continue;
+                }
+                break;
+            }
+        }
+        self.expect(&TokenKind::RightBrace).map_err(|_| {
+            VantaError::new(
+                "expected `}` to close object binding pattern",
+                brace.line,
+                brace.column,
+            )
+        })?;
+        Ok(BindingPattern::Object(fields))
     }
 
     fn parse_type(&mut self) -> Result<TypeExpr> {
@@ -587,36 +916,47 @@ impl Parser {
         let for_tok = self.advance().clone();
         self.skip_newlines();
 
-        let first_tok = self.peek().clone();
-        let TokenKind::Identifier(first_name) = &first_tok.kind else {
-            return Err(VantaError::new(
-                "expected name after `for`",
-                first_tok.line,
-                first_tok.column,
-            ));
-        };
-        let first_name = first_name.clone();
-        self.advance();
-        self.skip_newlines();
-
-        let (index_name, item_name) = if self.check(&TokenKind::Comma) {
-            self.advance();
-            self.skip_newlines();
-            let item_tok = self.peek().clone();
-            let TokenKind::Identifier(item_name) = &item_tok.kind else {
+        let binders = if matches!(
+            self.peek().kind,
+            TokenKind::LeftParen | TokenKind::LeftBracket | TokenKind::LeftBrace
+        ) {
+            ForBinders::Destructure(self.parse_binding_pattern()?)
+        } else {
+            let first_tok = self.peek().clone();
+            let TokenKind::Identifier(first_name) = &first_tok.kind else {
                 return Err(VantaError::new(
-                    "expected item name in `for` loop",
-                    item_tok.line,
-                    item_tok.column,
+                    "expected name or pattern after `for`",
+                    first_tok.line,
+                    first_tok.column,
                 ));
             };
-            let item_name = item_name.clone();
+            let first_name = first_name.clone();
             self.advance();
-            (Some(first_name), item_name)
-        } else {
-            (None, first_name)
+            self.skip_newlines();
+
+            if self.check(&TokenKind::Comma) {
+                self.advance();
+                self.skip_newlines();
+                let item_tok = self.peek().clone();
+                let TokenKind::Identifier(item_name) = &item_tok.kind else {
+                    return Err(VantaError::new(
+                        "expected item name in `for` loop",
+                        item_tok.line,
+                        item_tok.column,
+                    ));
+                };
+                let item_name = item_name.clone();
+                self.advance();
+                ForBinders::IndexItem {
+                    index: first_name,
+                    item: item_name,
+                }
+            } else {
+                ForBinders::Item(first_name)
+            }
         };
 
+        self.skip_newlines();
         self.expect(&TokenKind::In).map_err(|_| {
             VantaError::new("expected `in` in `for` loop", for_tok.line, for_tok.column)
         })?;
@@ -650,8 +990,7 @@ impl Parser {
         })?;
 
         Ok(Stmt::For {
-            index_name,
-            item_name,
+            binders,
             iterable,
             body,
         })
@@ -1063,7 +1402,10 @@ impl Parser {
                 }
                 Ok(())
             }
-            CasePattern::Value(_) | CasePattern::Wildcard | CasePattern::Capture(_) => {
+            CasePattern::Value(_)
+            | CasePattern::Wildcard
+            | CasePattern::Capture(_)
+            | CasePattern::Object { .. } => {
                 if arity != 1 {
                     return Err(VantaError::new(
                         format!(
@@ -1126,8 +1468,61 @@ impl Parser {
             return self.parse_tuple_pattern();
         }
 
+        if self.check(&TokenKind::LeftBrace) {
+            return self.parse_object_case_pattern();
+        }
+
         let expr = self.parse_expression()?;
         Ok(CasePattern::Value(expr))
+    }
+
+    fn parse_object_case_pattern(&mut self) -> Result<CasePattern> {
+        let brace = self.advance().clone();
+        self.skip_newlines();
+        let mut fields = Vec::new();
+        if !self.check(&TokenKind::RightBrace) {
+            loop {
+                self.skip_newlines();
+                let key_tok = self.peek().clone();
+                let TokenKind::Identifier(field) = &key_tok.kind else {
+                    return Err(VantaError::new(
+                        "expected field name in object `case` pattern",
+                        key_tok.line,
+                        key_tok.column,
+                    ));
+                };
+                let field = field.clone();
+                self.advance();
+                self.skip_newlines();
+                let pattern = if self.check(&TokenKind::Colon) {
+                    self.advance();
+                    self.skip_newlines();
+                    self.parse_case_pattern()?
+                } else {
+                    // Shorthand `{ name }` → capture as `name`.
+                    CasePattern::Capture(field.clone())
+                };
+                fields.push((field, pattern));
+                self.skip_newlines();
+                if self.check(&TokenKind::Comma) {
+                    self.advance();
+                    self.skip_newlines();
+                    if self.check(&TokenKind::RightBrace) {
+                        break;
+                    }
+                    continue;
+                }
+                break;
+            }
+        }
+        self.expect(&TokenKind::RightBrace).map_err(|_| {
+            VantaError::new(
+                "expected `}` to close object `case` pattern",
+                brace.line,
+                brace.column,
+            )
+        })?;
+        Ok(CasePattern::Object { fields })
     }
 
     fn parse_tuple_pattern(&mut self) -> Result<CasePattern> {
@@ -1264,7 +1659,7 @@ impl Parser {
         })
     }
 
-    fn parse_interface(&mut self) -> Result<Stmt> {
+    fn parse_interface(&mut self, exported: bool) -> Result<Stmt> {
         let iface_tok = self.advance().clone();
         self.skip_newlines();
 
@@ -1347,7 +1742,12 @@ impl Parser {
             )
         })?;
 
-        Ok(Stmt::Interface { name, free, fields })
+        Ok(Stmt::Interface {
+            name,
+            free,
+            fields,
+            exported,
+        })
     }
 
     fn parse_data_blueprint(&mut self) -> Result<Stmt> {
@@ -1918,12 +2318,13 @@ impl Parser {
                 )
             })?;
 
-            fields.push((
+            fields.push(ObjectField::Field(
                 method_name,
                 Expr::Lambda {
                     params,
                     return_type,
                     body,
+                    is_async: false,
                 },
             ));
         }
@@ -1938,7 +2339,7 @@ impl Parser {
 
         let span = Span::from_token_len(name_tok.line, name_tok.column, name.len());
         Ok(Stmt::Var {
-            name,
+            pattern: BindingPattern::Name(name),
             mutable: false,
             type_annotation: None,
             initializer: Expr::Object { fields },
@@ -1948,7 +2349,7 @@ impl Parser {
         })
     }
 
-    fn parse_func(&mut self, exported: bool) -> Result<Stmt> {
+    fn parse_func(&mut self, exported: bool, is_async: bool) -> Result<Stmt> {
         let func_tok = self.advance().clone();
         self.skip_newlines();
 
@@ -2008,6 +2409,7 @@ impl Parser {
             return_type,
             body,
             exported,
+            is_async,
             span,
         })
     }
@@ -2290,6 +2692,11 @@ impl Parser {
             self.skip_newlines();
             let expr = self.parse_unary()?;
             Ok(Expr::UnaryNot(Box::new(expr)))
+        } else if self.check(&TokenKind::Await) {
+            self.advance();
+            self.skip_newlines();
+            let expr = self.parse_unary()?;
+            Ok(Expr::Await(Box::new(expr)))
         } else {
             self.parse_primary()
         }
@@ -2347,6 +2754,14 @@ impl Parser {
                 let line = self.peek().line;
                 let column = self.peek().column;
                 expr = self.parse_call(expr, line, column)?;
+            } else if self.check(&TokenKind::Like) {
+                self.advance();
+                self.skip_newlines();
+                let ty = self.parse_type()?;
+                expr = Expr::Like {
+                    value: Box::new(expr),
+                    ty,
+                };
             } else {
                 break;
             }
@@ -2416,9 +2831,22 @@ impl Parser {
             }
             TokenKind::LeftBracket => self.parse_array(),
             TokenKind::LeftBrace => self.parse_object(),
+            TokenKind::Async => {
+                let async_tok = self.advance().clone();
+                self.skip_newlines();
+                if self.looks_like_lambda() {
+                    self.parse_lambda(true)
+                } else {
+                    Err(VantaError::new(
+                        "expected `(` after `async` for async lambda",
+                        async_tok.line,
+                        async_tok.column,
+                    ))
+                }
+            }
             TokenKind::LeftParen => {
                 if self.looks_like_lambda() {
-                    self.parse_lambda()
+                    self.parse_lambda(false)
                 } else {
                     self.parse_paren_or_tuple()
                 }
@@ -2490,26 +2918,42 @@ impl Parser {
             loop {
                 self.skip_newlines();
                 let key_tok = self.peek().clone();
-                let TokenKind::Identifier(key) = &key_tok.kind else {
-                    return Err(VantaError::new(
-                        "expected field name in object literal",
-                        key_tok.line,
-                        key_tok.column,
-                    ));
-                };
-                let key = key.clone();
-                self.advance();
-                self.skip_newlines();
-                self.expect(&TokenKind::Colon).map_err(|_| {
-                    VantaError::new(
-                        format!("expected `:` after object field `{key}`"),
-                        key_tok.line,
-                        key_tok.column,
-                    )
-                })?;
-                self.skip_newlines();
-                let value = self.parse_expression()?;
-                fields.push((key, value));
+                if matches!(key_tok.kind, TokenKind::Ellipsis) {
+                    self.advance();
+                    self.skip_newlines();
+                    if self.check(&TokenKind::RightBrace)
+                        || self.check(&TokenKind::Comma)
+                        || self.is_at_end()
+                    {
+                        return Err(VantaError::new(
+                            "expected expression after `...` in object literal",
+                            key_tok.line,
+                            key_tok.column,
+                        ));
+                    }
+                    fields.push(ObjectField::Spread(self.parse_expression()?));
+                } else {
+                    let TokenKind::Identifier(key) = &key_tok.kind else {
+                        return Err(VantaError::new(
+                            "expected field name in object literal",
+                            key_tok.line,
+                            key_tok.column,
+                        ));
+                    };
+                    let key = key.clone();
+                    self.advance();
+                    self.skip_newlines();
+                    self.expect(&TokenKind::Colon).map_err(|_| {
+                        VantaError::new(
+                            format!("expected `:` after object field `{key}`"),
+                            key_tok.line,
+                            key_tok.column,
+                        )
+                    })?;
+                    self.skip_newlines();
+                    let value = self.parse_expression()?;
+                    fields.push(ObjectField::Field(key, value));
+                }
                 self.skip_newlines();
                 if self.check(&TokenKind::Comma) {
                     self.advance();
@@ -2539,7 +2983,24 @@ impl Parser {
         if !self.check(&TokenKind::RightBracket) {
             loop {
                 self.skip_newlines();
-                elements.push(self.parse_expression()?);
+                let spread_tok = self.peek().clone();
+                if matches!(spread_tok.kind, TokenKind::Ellipsis) {
+                    self.advance();
+                    self.skip_newlines();
+                    if self.check(&TokenKind::RightBracket)
+                        || self.check(&TokenKind::Comma)
+                        || self.is_at_end()
+                    {
+                        return Err(VantaError::new(
+                            "expected expression after `...` in array literal",
+                            spread_tok.line,
+                            spread_tok.column,
+                        ));
+                    }
+                    elements.push(ArrayElem::Spread(self.parse_expression()?));
+                } else {
+                    elements.push(ArrayElem::Expr(self.parse_expression()?));
+                }
                 self.skip_newlines();
                 if self.check(&TokenKind::Comma) {
                     self.advance();
@@ -2577,7 +3038,7 @@ impl Parser {
         matches!(self.peek_at(i).kind, TokenKind::FatArrow)
     }
 
-    fn parse_lambda(&mut self) -> Result<Expr> {
+    fn parse_lambda(&mut self, is_async: bool) -> Result<Expr> {
         let start = self.peek().clone();
         self.expect(&TokenKind::LeftParen)?;
         let params = self.parse_params()?;
@@ -2598,6 +3059,7 @@ impl Parser {
             params,
             return_type: None,
             body,
+            is_async,
         })
     }
 
@@ -2622,7 +3084,10 @@ impl Parser {
             Ok(body)
         } else {
             let expr = self.parse_expression()?;
-            Ok(vec![Stmt::Return(Some(expr))])
+            Ok(vec![Stmt::Return {
+                value: Some(expr),
+                span: Span::at(1, 1),
+            }])
         }
     }
 
@@ -2791,23 +3256,114 @@ mod tests {
         let program = Parser::new(tokens).parse().unwrap();
         match &program.statements[0] {
             Stmt::Var {
-                name,
+                pattern,
                 type_annotation,
                 initializer,
                 ..
             } => {
-                assert_eq!(name, "list");
+                assert_eq!(pattern, &BindingPattern::Name("list".into()));
                 assert_eq!(
                     type_annotation,
                     &Some(TypeExpr::Array(Box::new(TypeExpr::Named("int".into()))))
                 );
                 assert_eq!(
                     initializer,
-                    &Expr::Array(vec![Expr::Number(1), Expr::Number(2), Expr::Number(3)])
+                    &Expr::Array(vec![
+                        ArrayElem::Expr(Expr::Number(1)),
+                        ArrayElem::Expr(Expr::Number(2)),
+                        ArrayElem::Expr(Expr::Number(3)),
+                    ])
                 );
             }
             other => panic!("unexpected: {other:?}"),
         }
+    }
+
+    #[test]
+    fn parses_array_and_object_spread() {
+        let tokens = Lexer::new("var xs = [...ys, 4]")
+            .tokenize()
+            .unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Var { initializer, .. } => {
+                assert_eq!(
+                    initializer,
+                    &Expr::Array(vec![
+                        ArrayElem::Spread(Expr::Identifier("ys".into())),
+                        ArrayElem::Expr(Expr::Number(4)),
+                    ])
+                );
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        let tokens = Lexer::new("var o = { ...obj, x: 1 }")
+            .tokenize()
+            .unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Var { initializer, .. } => match initializer {
+                Expr::Object { fields } => {
+                    assert_eq!(fields.len(), 2);
+                    assert_eq!(
+                        fields[0],
+                        ObjectField::Spread(Expr::Identifier("obj".into()))
+                    );
+                    assert_eq!(
+                        fields[1],
+                        ObjectField::Field("x".into(), Expr::Number(1))
+                    );
+                }
+                other => panic!("unexpected init: {other:?}"),
+            },
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        let err = Parser::new(Lexer::new("[...]").tokenize().unwrap())
+            .parse()
+            .unwrap_err()
+            .message;
+        assert!(err.contains("expected expression after `...`"));
+    }
+
+    #[test]
+    fn parses_enum() {
+        let source = r#"
+enum Color = {
+  Red = "Red",
+  Blue,
+  Green,
+}
+"#;
+        let tokens = Lexer::new(source).tokenize().unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Enum { name, variants } => {
+                assert_eq!(name, "Color");
+                assert_eq!(variants.len(), 3);
+                assert_eq!(variants[0].name, "Red");
+                assert_eq!(variants[0].value, Some(Expr::String("Red".into())));
+                assert_eq!(variants[1].name, "Blue");
+                assert!(variants[1].value.is_none());
+                assert_eq!(variants[2].name, "Green");
+                assert!(variants[2].value.is_none());
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_enum_rejects_duplicate_variant() {
+        let source = r#"
+enum Color = {
+  Red,
+  Red,
+}
+"#;
+        let tokens = Lexer::new(source).tokenize().unwrap();
+        let err = Parser::new(tokens).parse().unwrap_err();
+        assert!(err.message.contains("duplicate enum variant `Red`"));
     }
 
     #[test]
@@ -2835,13 +3391,14 @@ for index, item in list {
         let tokens = Lexer::new(source).tokenize().unwrap();
         let program = Parser::new(tokens).parse().unwrap();
         match &program.statements[0] {
-            Stmt::For {
-                index_name,
-                item_name,
-                ..
-            } => {
-                assert_eq!(index_name.as_deref(), Some("index"));
-                assert_eq!(item_name, "item");
+            Stmt::For { binders, .. } => {
+                assert_eq!(
+                    binders,
+                    &ForBinders::IndexItem {
+                        index: "index".into(),
+                        item: "item".into(),
+                    }
+                );
             }
             other => panic!("unexpected: {other:?}"),
         }
@@ -2854,13 +3411,8 @@ for index, item in list {
             .unwrap();
         let program = Parser::new(tokens).parse().unwrap();
         match &program.statements[0] {
-            Stmt::For {
-                index_name,
-                item_name,
-                ..
-            } => {
-                assert_eq!(index_name, &None);
-                assert_eq!(item_name, "item");
+            Stmt::For { binders, .. } => {
+                assert_eq!(binders, &ForBinders::Item("item".into()));
             }
             other => panic!("unexpected: {other:?}"),
         }
@@ -3139,9 +3691,11 @@ match first a, b {
 
     #[test]
     fn parses_export_forms() {
-        let tokens = Lexer::new("export *\nexport *:func\nexport *:var\nexport name")
-            .tokenize()
-            .unwrap();
+        let tokens = Lexer::new(
+            "export *\nexport *:func\nexport *:var\nexport *:interface\nexport *:type\nexport name",
+        )
+        .tokenize()
+        .unwrap();
         let program = Parser::new(tokens).parse().unwrap();
         assert_eq!(program.statements[0], Stmt::ExportStar(ExportStarKind::All));
         assert_eq!(
@@ -3154,6 +3708,14 @@ match first a, b {
         );
         assert_eq!(
             program.statements[3],
+            Stmt::ExportStar(ExportStarKind::Interfaces)
+        );
+        assert_eq!(
+            program.statements[4],
+            Stmt::ExportStar(ExportStarKind::Types)
+        );
+        assert_eq!(
+            program.statements[5],
             Stmt::ExportName("name".into())
         );
 
@@ -3169,9 +3731,54 @@ match first a, b {
             other => panic!("unexpected: {other:?}"),
         }
         match &program.statements[1] {
-            Stmt::Var { name, exported, .. } => {
-                assert_eq!(name, "x");
+            Stmt::Var {
+                pattern,
+                exported,
+                ..
+            } => {
+                assert_eq!(pattern, &BindingPattern::Name("x".into()));
                 assert!(*exported);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        let tokens = Lexer::new(
+            r#"
+export interface Point {
+  x: int
+  y: int
+}
+export type Id = string | int
+"#,
+        )
+        .tokenize()
+        .unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Interface {
+                name,
+                free,
+                fields,
+                exported,
+            } => {
+                assert_eq!(name, "Point");
+                assert!(!*free);
+                assert_eq!(fields.len(), 2);
+                assert!(*exported);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+        match &program.statements[1] {
+            Stmt::TypeAlias { name, ty, exported } => {
+                assert_eq!(name, "Id");
+                assert!(*exported);
+                assert_eq!(
+                    ty,
+                    &TypeExpr::Union(vec![
+                        TypeExpr::Named("string".into()),
+                        TypeExpr::Named("int".into()),
+                    ])
+                );
             }
             other => panic!("unexpected: {other:?}"),
         }
@@ -3218,6 +3825,44 @@ match first a, b {
             }
         );
 
+        let tokens = Lexer::new(r#"import i:Point from "geo""#)
+            .tokenize()
+            .unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        assert_eq!(
+            program.statements[0],
+            Stmt::Import {
+                kind: ImportKind::Interface("Point".into()),
+                path: "geo".into(),
+                alias: "Point".into(),
+            }
+        );
+
+        let tokens = Lexer::new(r#"import t:Id from "geo" as Ident"#)
+            .tokenize()
+            .unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        assert_eq!(
+            program.statements[0],
+            Stmt::Import {
+                kind: ImportKind::TypeAlias("Id".into()),
+                path: "geo".into(),
+                alias: "Ident".into(),
+            }
+        );
+
+        // Bare `import i from "..."` remains a whole-module import.
+        let tokens = Lexer::new(r#"import i from "mod""#).tokenize().unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        assert_eq!(
+            program.statements[0],
+            Stmt::Import {
+                kind: ImportKind::Star,
+                path: "mod".into(),
+                alias: "i".into(),
+            }
+        );
+
         let tokens = Lexer::new("test.method1()").tokenize().unwrap();
         let program = Parser::new(tokens).parse().unwrap();
         match &program.statements[0] {
@@ -3255,9 +3900,15 @@ obj.h = 10
         let tokens = Lexer::new(source).tokenize().unwrap();
         let program = Parser::new(tokens).parse().unwrap();
         match &program.statements[0] {
-            Stmt::Interface { name, free, fields } => {
+            Stmt::Interface {
+                name,
+                free,
+                fields,
+                exported,
+            } => {
                 assert_eq!(name, "Test");
                 assert!(*free);
+                assert!(!*exported);
                 assert_eq!(fields.len(), 3);
                 assert_eq!(fields[2].0, "t");
                 assert_eq!(fields[2].1, TypeExpr::Named("any".into()));
@@ -3294,9 +3945,15 @@ obj.h = 10
             .unwrap();
         let program = Parser::new(tokens).parse().unwrap();
         match &program.statements[0] {
-            Stmt::Interface { name, free, fields } => {
+            Stmt::Interface {
+                name,
+                free,
+                fields,
+                exported,
+            } => {
                 assert_eq!(name, "Point");
                 assert!(!*free);
+                assert!(!*exported);
                 assert_eq!(fields.len(), 2);
             }
             other => panic!("unexpected: {other:?}"),
@@ -3511,8 +4168,9 @@ func f() -> void {}
         .unwrap();
         let program = Parser::new(tokens).parse().unwrap();
         match &program.statements[0] {
-            Stmt::TypeAlias { name, ty } => {
+            Stmt::TypeAlias { name, ty, exported } => {
                 assert_eq!(name, "Id");
+                assert!(!*exported);
                 assert_eq!(
                     ty,
                     &TypeExpr::Union(vec![
@@ -3561,6 +4219,53 @@ func f() -> void {}
     }
 
     #[test]
+    fn parses_async_func_lambda_and_await() {
+        let tokens = Lexer::new(
+            r#"
+async func f() {
+  return await g()
+}
+var h = async (x) => await x
+"#,
+        )
+        .tokenize()
+        .unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Func {
+                is_async: true,
+                body,
+                ..
+            } => match &body[0] {
+                Stmt::Return {
+                    value: Some(Expr::Await(_)),
+                    ..
+                } => {}
+                other => panic!("unexpected body: {other:?}"),
+            },
+            other => panic!("unexpected: {other:?}"),
+        }
+        match &program.statements[1] {
+            Stmt::Var {
+                initializer:
+                    Expr::Lambda {
+                        is_async: true,
+                        body,
+                        ..
+                    },
+                ..
+            } => match &body[0] {
+                Stmt::Return {
+                    value: Some(Expr::Await(_)),
+                    ..
+                } => {}
+                other => panic!("unexpected lambda body: {other:?}"),
+            },
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
     fn parses_interpolated_string() {
         let tokens = Lexer::new(r#"print(f"Hello, {name}!")"#)
             .tokenize()
@@ -3600,6 +4305,49 @@ func f() -> void {}
                 }
                 other => panic!("unexpected arg: {other:?}"),
             },
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_like_conversion() {
+        let tokens = Lexer::new(r#"return 10 like string"#)
+            .tokenize()
+            .unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Return {
+                value: Some(expr), ..
+            } => {
+                assert_eq!(
+                    expr,
+                    &Expr::Like {
+                        value: Box::new(Expr::Number(10)),
+                        ty: TypeExpr::Named("string".into()),
+                    }
+                );
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        let tokens = Lexer::new(r#"print(10 + 5 like string)"#)
+            .tokenize()
+            .unwrap();
+        let program = Parser::new(tokens).parse().unwrap();
+        match &program.statements[0] {
+            Stmt::Expr(Expr::Call { args, .. }) => {
+                assert_eq!(
+                    &args[0],
+                    &Expr::Binary {
+                        left: Box::new(Expr::Number(10)),
+                        op: BinaryOp::Add,
+                        right: Box::new(Expr::Like {
+                            value: Box::new(Expr::Number(5)),
+                            ty: TypeExpr::Named("string".into()),
+                        }),
+                    }
+                );
+            }
             other => panic!("unexpected: {other:?}"),
         }
     }

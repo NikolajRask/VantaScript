@@ -1,0 +1,33 @@
+# Closures capture enclosing locals by shared binding (mutate after capture works).
+
+func make_adder(n) {
+  return (x) => x + n
+}
+
+var add10 = make_adder(10)
+print(add10(5))
+
+func make_counter() {
+  var n = 0
+  return () => {
+    n += 1
+    return n
+  }
+}
+
+var c = make_counter()
+print(c())
+print(c())
+
+# Nested named funcs capture too
+func outer(a) {
+  func mid(b) {
+    return (c) => a + b + c
+  }
+  return mid(20)
+}
+print(outer(1)(300))
+
+# Shared with array helpers
+var scale = 2
+print([1, 2, 3].map((x) => x * scale))

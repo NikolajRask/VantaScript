@@ -1,0 +1,15 @@
+func as_string(n: int) -> string {
+    return n like string
+}
+
+func as_int(s: string) -> int {
+    return int(s) 
+}
+
+print(as_string(10))
+print(as_int("10"))
+print(3.9 like int)
+print(1 like float)
+print(0 like bool)
+print(True like int)
+print("10" like int like string)

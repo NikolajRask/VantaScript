@@ -16,7 +16,7 @@ Then visit `http://localhost:8080`.
 
 ## Status
 
-Minimal scaffold: lexer → parser → tree-walking interpreter. Supports `print`/`range`/`len`/`str`/`int`/`float`/`type`/`read`/`input`/`eval`, strings (including methods like `split` / `replace`), ints, floats, bools, arrays (including methods like `contains` / `append` / `sort`), maps (`map[K, V]` with dynamic keys), tuples, objects, `interface` / `interface free`, `blueprint` classes, `func`, `var`/`const`, `for`, `while`, `import`/`export` modules, and the native `random` / `math` / `time` / `json` / `test` / `graph` / `os` / `path` / `regex` / `csv` / `base64` / `hash` / `uuid` / `color` / `crypto` / `compress` stdlibs.
+Minimal scaffold: lexer → parser → tree-walking interpreter. Supports `print`/`range`/`len`/`str`/`int`/`float`/`type`/`read`/`input`/`eval`/`all`/`race`, `async`/`await` (promises; concurrent `fetch.*_async` / `time.sleep_async`), strings (including methods like `split` / `replace`), ints, floats, bools, arrays (including methods like `contains` / `append` / `sort`), maps (`map[K, V]` with dynamic keys), tuples, objects, `interface` / `interface free`, `blueprint` classes, `enum`, `func`, closures, `var`/`const`, `for`, `while`, `import`/`export` modules, and the native `random` / `math` / `time` / `json` / `test` / `graph` / `os` / `path` / `regex` / `csv` / `base64` / `hash` / `uuid` / `color` / `crypto` / `compress` / `image` / `audio` stdlibs.
 
 ## Build & run
 
@@ -68,7 +68,7 @@ Then run **Developer: Reload Window**. In the status bar, language mode should s
 
 With `vantac` on your `PATH` (or a workspace `target/debug/vantac` build), the extension shows **type warnings** and parse errors as squiggles — for example `var x: string = "a"` followed by `x = 1`. Toggle via `vantascript.diagnostics.enable`; set `vantascript.vantacPath` if the binary is not on `PATH`. Click the play button (or use **VantaScript: Run File** / Cmd/Ctrl+F5) to run the current `.vnt` file in a “VantaScript” terminal via `vantac`.
 
-After `import math from "math"` (or `random` / `time` / `json` / `test` / `graph` / `os` / `path` / `regex` / `csv` / `base64` / `hash` / `uuid` / `color` / `crypto` / `compress`), typing `math.` / `random.` / `time.` / `json.` / `test.` / `graph.` / `os.` / `path.` / `regex.` / `csv.` / `base64.` / `hash.` / `uuid.` / `color.` / `crypto.` / `compress.` suggests members. Import paths also suggest those module names.
+After `import math from "math"` (or `random` / `time` / `json` / `test` / `graph` / `os` / `path` / `regex` / `csv` / `base64` / `hash` / `uuid` / `color` / `crypto` / `compress` / `image` / `audio`), typing `math.` / `random.` / `time.` / `json.` / `test.` / `graph.` / `os.` / `path.` / `regex.` / `csv.` / `base64.` / `hash.` / `uuid.` / `color.` / `crypto.` / `compress.` / `image.` / `audio.` suggests members. Import paths also suggest those module names.
 
 `.vnt` files use a teal Material Icon Theme clone (TypeScript-style badge). A custom **VS** badge SVG also lives in `editors/vscode/icons/` for a future dedicated icon theme.
 
@@ -104,6 +104,38 @@ func setup() {
 }
 ```
 
+## Destructuring
+
+Unpack tuples/arrays and objects in `var` / `const`, `for`, and `match`:
+
+```vnt
+var point = (10, 20)
+var (x, y) = point
+const [a, b] = [1, 2]          # [] or () — same exact-length rule
+
+var person = { name: "Ada", age: 36 }
+var { name, age } = person
+var { name: n, age } = person  # rename
+
+var nested = { point: (1, 2) }
+var { point: (px, py) } = nested
+
+for (x, y) in [(1, 2), (3, 4)] {
+  print(x, y)
+}
+for { name, age } in people {
+  print(name)
+}
+
+match person {
+  case { name: "Ada", age: ?a } { print(a) }
+  case { name, age } { print(name, age) }   # shorthand captures
+  default { }
+}
+```
+
+Positional patterns require a tuple or array of the exact length. Object patterns require an object (or blueprint instance); missing fields error on declare / fail to match in `case`. Existing `for i, item in xs` (comma = index + item) is unchanged. See [`examples/destructure_demo.vnt`](examples/destructure_demo.vnt).
+
 ## Types
 
 Annotations are checked at runtime on declare, assign, args, and returns.
@@ -137,7 +169,19 @@ func noop() -> void {
 }
 ```
 
-`type Name = …` declares a file-local alias (`type()` the builtin still works). See [`examples/types_demo.vnt`](examples/types_demo.vnt).
+`type Name = …` declares a type alias (`type()` the builtin still works). Export with `export type` and import with `import t:Name from "…"`. See [`examples/types_demo.vnt`](examples/types_demo.vnt) and [`examples/types_import_demo.vnt`](examples/types_import_demo.vnt).
+
+### `like` conversions
+
+`expr like Type` converts at runtime (same rules as `str` / `int` / `float` for those targets):
+
+```vnt
+print(10 like string)    # "10"
+print("10" like int)     # 10
+print(0 like bool)       # False
+```
+
+Other targets fall back to normal type coercion/checking. See [`examples/like_demo.vnt`](examples/like_demo.vnt).
 
 ## String methods
 
@@ -257,6 +301,12 @@ var t = (10, 20, 30)
 for i, value in t {
   print(i, value)
 }
+
+# Spread arrays or tuples into a new array:
+var xs = [1, 2, 3]
+print([...xs, 4])        # [1, 2, 3, 4]
+print([0, ...xs])        # [0, 1, 2, 3]
+print([...(1, 2), 3])    # [1, 2, 3]
 ```
 
 ## Booleans and while
@@ -396,6 +446,53 @@ func greet(name) {
 }
 ```
 
+### Closures
+
+Lambdas and nested `func`s capture enclosing locals by shared binding (mutations stay visible after the outer call returns):
+
+```vnt
+func make_counter() {
+  var n = 0
+  return () => {
+    n += 1
+    return n
+  }
+}
+
+var c = make_counter()
+print(c())   # 1
+print(c())   # 2
+
+func make_adder(n) {
+  return (x) => x + n
+}
+print(make_adder(5)(3))   # 8
+```
+
+See [`examples/closures_demo.vnt`](examples/closures_demo.vnt).
+
+### Async / await
+
+`async func` / `async (...) =>` return a `promise`. `await` unwraps (top-level or inside `async`). Concurrent HTTP:
+
+```vnt
+import fetch from "fetch"
+
+async func fetch_many(urls) {
+  var ps = urls.map((u) => fetch.get_async(u))
+  return await all(ps)
+}
+
+var results = await fetch_many(["https://example.com", "https://example.org"])
+```
+
+Also: `race(promises)`, `time.sleep_async(seconds)`. Sync `fetch.get` / `time.sleep` remain blocking. See [`examples/async_fetch_demo.vnt`](examples/async_fetch_demo.vnt).
+
+`await` cooperatively pumps open GUI windows and lets `rest.listen` accept more work, so:
+
+- **REST:** async handlers that `await` sleep/fetch do not block other requests (see [`examples/rest_async_demo.vnt`](examples/rest_async_demo.vnt)).
+- **GUI / games:** use `gui.sleep(win, secs)`, `gui.wait(win, promise)`, or `await time.sleep_async(...)` instead of `time.sleep` so the window stays responsive.
+
 ## Break / continue
 
 Inside `for` / `while` loops:
@@ -449,9 +546,11 @@ Names are private unless exported. Paths are resolved relative to the importing 
 **Export**
 
 ```vnt
-export *              # every top-level func and global var
+export *              # every top-level func, global var, interface, and type alias
 export *:func         # every top-level func
 export *:var          # every top-level global var
+export *:interface    # every interface
+export *:type         # every type alias
 
 export func add(a, b) {
   return a + b
@@ -459,11 +558,21 @@ export func add(a, b) {
 
 export var PI: int = 3
 
+export interface Point {
+  x: int
+  y: int
+}
+
+export type Id = string | int
+
 func helper() { }
 export helper         # export after defining
+
+interface Local { n: int }
+export Local          # re-export by name when no func/var shares the name
 ```
 
-`export *` / `export *:func` / `export *:var` are whole-file markers — position in the file does not matter.
+`export *` / `export *:func` / `export *:var` / `export *:interface` / `export *:type` are whole-file markers — position in the file does not matter.
 
 **Import**
 
@@ -478,9 +587,15 @@ print(math.add(2, 3))
 # no `as` → import the whole module under that name
 import random from "random"
 print(random.int(1, 10))
+
+# type-level imports (interfaces / type aliases)
+import i:Point from "geo"
+import t:Id from "geo" as Ident
+var p: Point = { x: 1, y: 2 }
+var id: Ident = "ada"
 ```
 
-See `examples/math_demo.vnt`, `examples/time_demo.vnt`, `examples/import_demo.vnt`, and `examples/random_demo.vnt`.
+See `examples/math_demo.vnt`, `examples/time_demo.vnt`, `examples/types_import_demo.vnt`, and `examples/random_demo.vnt`.
 
 ## Random stdlib
 
@@ -681,6 +796,46 @@ print(compress.unzlib(compress.zlib("payload")))
 
 `gzip` / `gunzip` use the gzip format. `zlib` / `unzlib` use zlib (DEFLATE with header and Adler-32). Compressed output is standard Base64. `ratio(text)` is `gzip_byte_len / utf8_byte_len` (empty text → `0.0`). Signatures live in [`stdlib/compress.vnt`](stdlib/compress.vnt). See [`examples/compress_demo.vnt`](examples/compress_demo.vnt).
 
+## Image stdlib
+
+Built-in module for RGB images (`0xRRGGBB`, no alpha) — create/open/save, pixels, transforms, and drawing into `gui`:
+
+```vnt
+import image from "image"
+
+var img = image.create(64, 32, 0x1e293b)
+image.set(img, 0, 0, 0x22c55e)
+var cropped = image.crop(img, 0, 0, 8, 8)
+var flipped = image.flip(cropped, "h")
+image.save(img, "out.png")
+
+# with gui:
+# image.draw(win, img, x, y)
+```
+
+Handles are `{ id: int }` objects. `open` / `save` resolve paths relative to the script directory; save paths must end with `.png`, `.jpg`, or `.jpeg`. Transforms (`resize`, `crop`, `flip`, `rotate`, `copy`) return new images. `rotate` accepts multiples of 90°. `blit` pastes one image onto another; `draw` blits into a `gui` window. Signatures live in [`stdlib/image.vnt`](stdlib/image.vnt). See [`examples/image_demo.vnt`](examples/image_demo.vnt).
+
+## Audio stdlib
+
+Built-in module for sound-file playback and sine tones (desktop audio output via rodio):
+
+```vnt
+import audio from "audio"
+import time from "time"
+
+audio.beep(440, 0.15)
+var t = audio.tone(880, 0.4, { volume: 0.15 })
+time.sleep(0.2)
+audio.stop(t)
+
+# var s = audio.play("sfx.wav", { loop: True, volume: 0.5 })
+# audio.pause(s)
+# audio.resume(s)
+# audio.stop(s)
+```
+
+`play` / `tone` return `{ id: int }` handles. Paths for `play` are relative to the script (same as `fs`). `beep` blocks until the tone finishes; `tone` is non-blocking. Volume levels are `0..1` (`volume` per sound, `set_volume` master). Formats follow rodio defaults (WAV, MP3, OGG, FLAC, …). Signatures live in [`stdlib/audio.vnt`](stdlib/audio.vnt). See [`examples/audio_demo.vnt`](examples/audio_demo.vnt).
+
 ## Uuid stdlib
 
 Built-in module for UUID helpers (scripting RNG, not a CSPRNG):
@@ -778,7 +933,7 @@ Also: `figure`, `clf`, `subplot`, `scatter`, `bar`, `hist`, `pie`, `xlim`/`ylim`
 
 ## Objects and interfaces
 
-Object literals use identifier keys (trailing commas allowed). Interfaces describe shapes; `interface free` allows extra fields.
+Object literals use identifier keys (trailing commas allowed). Interfaces describe shapes; `interface free` allows extra fields. Spread copies fields from another object; later fields override earlier ones.
 
 ```vnt
 interface free Test {
@@ -795,9 +950,13 @@ var x: Test = {
 
 x.h = 10   # OK — Test is free
 print(x.h)
+
+var obj = { a: 1, b: 2 }
+print({ ...obj, x: 1 })   # { a: 1, b: 2, x: 1 }
+print({ ...obj, a: 9 })   # { a: 9, b: 2 }
 ```
 
-Without `free`, the interface is sealed: extra fields on create or `obj.extra = …` are errors. Field separators in interfaces are newlines; semicolons are optional. Interfaces are file-local (not importable yet). See `examples/objects.vnt`.
+Without `free`, the interface is sealed: extra fields on create or `obj.extra = …` are errors. Field separators in interfaces are newlines; semicolons are optional. Export with `export interface` and import with `import i:Name from "…"`. See `examples/objects.vnt`, `examples/types_import_demo.vnt`, and `examples/spread_demo.vnt`.
 
 ## Blueprints
 
@@ -869,6 +1028,30 @@ print(p.x)
 ```
 
 See `examples/data_blueprint_demo.vnt`.
+
+## Enums
+
+String-backed enums. Bare members use the member name as their value. Access members with `Color.Red`. The enum name is a type annotation; only declared member values are accepted.
+
+```vnt
+enum Color = {
+  Red = "Red",
+  Blue,
+  Green,
+}
+
+var c: Color = Color.Blue
+print(c)              # Blue
+print(c == "Blue")    # True
+
+match c {
+  case Color.Red { print("red") }
+  case Color.Blue { print("blue") }
+  default { print("other") }
+}
+```
+
+Explicit values may be string, number, bool, or `null` literals. Enums are file-local as types; the enum object can be imported/exported like any other value. See `examples/enum_demo.vnt`.
 
 ## Roadmap (later)
 

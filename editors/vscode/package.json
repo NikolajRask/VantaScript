@@ -1,8 +1,8 @@
 {
   "name": "vantascript",
   "displayName": "VantaScript",
-  "description": "Syntax highlighting, type diagnostics, Run File, IntelliSense for math/random/time, and icons for VantaScript (.vnt)",
-  "version": "0.6.2",
+  "description": "Syntax highlighting, type hover, diagnostics, Run File, IntelliSense for math/random/time, and icons for VantaScript (.vnt)",
+  "version": "0.6.3",
   "publisher": "vantascript",
   "engines": {
     "vscode": "^1.74.0"

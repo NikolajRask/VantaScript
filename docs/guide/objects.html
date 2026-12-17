@@ -92,7 +92,7 @@ print(x.h)</code></pre>
           <li>Wrong field type → runtime error</li>
           <li>Sealed + extra field (create or <code>obj.extra = …</code>) → runtime error</li>
         </ul>
-        <div class="note">Interfaces are file-local in v1 — they cannot be imported or exported yet. See <code>examples/objects.vnt</code>.</div>
+        <div class="note">Export with <code>export interface</code> and import with <code>import i:Name from "…"</code>. See <code>examples/objects.vnt</code> and <code>examples/types_import_demo.vnt</code>.</div>
 
         <h2>Blueprints</h2>
         <p>A <code>blueprint</code> is a class. Fields and methods require <code>public</code> or <code>private</code>. Methods take an explicit first parameter named <code>this</code>. Call <code>Name(args…)</code> to construct; that runs <code>constructor</code>.</p>
@@ -143,6 +143,30 @@ print(p.x)
 var q = NamedPoint(10, 20, 30)
 print(q.label)   # null</code></pre>
         <div class="note">See <code>examples/blueprint_demo.vnt</code> and <code>examples/data_blueprint_demo.vnt</code>.</div>
+
+        <h2>Enums</h2>
+        <p>String-backed enums. Bare members default to the member name as a string. Explicit values may be string, number, bool, or <code>null</code> literals. Access with <code>Color.Red</code>; use the enum name as a type annotation.</p>
+        <pre class="vnt"><code>enum Color = {
+  Red = "Red",
+  Blue,
+  Green,
+}
+
+var c: Color = Color.Blue
+print(c)            # Blue
+print(c == "Blue")  # True
+
+match c {
+  case Color.Red { print("red") }
+  case Color.Blue { print("blue") }
+  default { print("other") }
+}</code></pre>
+        <ul>
+          <li>Members are immutable (<code>Color.Red = …</code> errors)</li>
+          <li>Only declared member values satisfy a <code>Color</code> annotation</li>
+          <li>Enum types are file-local; the enum object exports/imports like a normal value</li>
+        </ul>
+        <div class="note">See <code>examples/enum_demo.vnt</code>.</div>
 
       </article>
   <nav class="doc-pager" aria-label="Page">

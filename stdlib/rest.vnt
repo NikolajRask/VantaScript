@@ -18,6 +18,12 @@
 # rest.listen(app, port: int, host: string) -> null
 #   Default host is "127.0.0.1".
 #
+# Concurrency: while a handler `await`s (e.g. `time.sleep_async`, `fetch.*_async`),
+# the listen loop keeps accepting other requests. Prefer async I/O in handlers;
+# sync `time.sleep` / `fetch.get` still block the whole server.
+# Handlers may also return a still-pending promise; the server parks that response
+# and continues accepting work.
+#
 # Handler request object:
 #   method: string
 #   path: string            # without ?query

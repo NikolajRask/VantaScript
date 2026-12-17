@@ -28,6 +28,12 @@
 # gui.frame(win) -> null    # poll input / begin frame
 # gui.present(win) -> null  # flush framebuffer to the OS window
 #
+# Non-blocking waits (pump the window so it does not freeze):
+# gui.sleep(win, seconds: int|float) -> null
+# gui.wait(win, promise) -> value   # await a promise while pumping events
+# Prefer these (or `await time.sleep_async` / `await fetch.*_async`) over
+# `time.sleep` / blocking fetch inside a game or GUI loop.
+#
 # Drawing:
 # gui.clear(win, color) -> null
 # gui.pixel(win, x, y, color) -> null
